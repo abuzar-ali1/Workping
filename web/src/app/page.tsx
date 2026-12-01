@@ -3,6 +3,7 @@ import { apiFetch } from "@/lib/http";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Header from "@/components/Header";
+import { AnimatedNumber, Dots, HeroBg, PageSkeleton, Skeleton, Spinner, SuccessCheck } from "@/components/ui";
 import { checkWhatsApp, pingExtension, reportDone, sendViaExtension } from "@/lib/extension";
 import { playAlarm, unlockAudio, useWebReminders, WARN_COUNT } from "@/lib/alarm";
 import { nowInZone, openSlot, slotWindows, to12h, toMinutes, type ScheduleTimes } from "@/lib/time";
@@ -54,6 +55,7 @@ function ReportPage() {
   const [pendingMessage, setPendingMessage] = useState("");
   const [pendingAuto, setPendingAuto] = useState(true);
   const [reports, setReports] = useState<Report[]>([]);
+  const [reportsLoaded, setReportsLoaded] = useState(false);
   const [wa, setWa] = useState<WaState>("CHECKING");
   const [loadError, setLoadError] = useState("");
   const [alert, setAlert] = useState<{ slot: Slot; n: number; of: number } | null>(
@@ -72,6 +74,7 @@ function ReportPage() {
     if (!r.ok) return;
     const list: Report[] = (await r.json()).reports;
     setReports(list);
+    setReportsLoaded(true);
     // Let the extension know which reports are already sent, so it doesn't keep warning.
     reportDone([...new Set(list.filter((x) => x.status === "SENT").map((x) => x.slot))]);
   }, []);
@@ -248,18 +251,14 @@ function ReportPage() {
   if (loadError)
     return (
       <div className="mx-auto max-w-lg px-4 py-16">
-        <div className="card p-6">
-          <p className="mb-4 text-sm text-red-700">{loadError}</p>
-          <button className="btn-primary" onClick={() => location.reload()}>Try again</button>
+        <div className="card animate-pop p-8 text-center">
+          <span className="text-4xl">😕</span>
+          <p className="mb-5 mt-3 text-sm text-red-700">{loadError}</p>
+          <button className="btn-primary" onClick={() => location.reload()}>↻ Try again</button>
         </div>
       </div>
     );
-  if (!user)
-    return (
-      <div className="grid min-h-screen place-items-center">
-        <div className="h-8 w-8 animate-spin rounded-full border-4 border-emerald-200 border-t-emerald-600" />
-      </div>
-    );
+  if (!user) return <PageSkeleton />;
 
   const doneCount = timeline.filter((t) => t.state === "sent").length;
   const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: sched.timezone, hour: "numeric", hourCycle: "h23" }).format(new Date()));
@@ -275,44 +274,56 @@ function ReportPage() {
       <Header name={user.name} isAdmin={user.role === "ADMIN"} active="report" />
 
       {/* Hero */}
-      <div className="bg-gradient-to-br from-emerald-800 via-emerald-700 to-teal-600 pb-20 pt-8 text-white">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-end justify-between gap-4 px-4">
+      <div className="hero pb-20 pt-8">
+        <HeroBg />
+        <div className="relative mx-auto flex max-w-5xl flex-wrap items-end justify-between gap-4 px-4">
           <div>
-            <p className="text-sm font-medium text-emerald-100">{today}</p>
-            <h1 className="mt-1 text-2xl font-bold sm:text-3xl">{greeting}, {user.name.split(" ")[0]} 👋</h1>
-            <p className="mt-1 text-emerald-100">
-              {doneCount === 3 ? "All 3 reports sent today. Great work!" : `${doneCount} of 3 reports sent today`}
+            <p className="animate-fade-up text-sm font-medium text-emerald-100/90">{today}</p>
+            <h1 className="mt-1 animate-fade-up text-2xl font-extrabold tracking-tight [animation-delay:80ms] sm:text-4xl">
+              {greeting}, {user.name.split(" ")[0]} <span className="inline-block origin-[70%_70%] animate-wiggle [animation-iteration-count:2]">👋</span>
+            </h1>
+            <p className="mt-1.5 animate-fade-up text-emerald-100 [animation-delay:160ms]">
+              {!reportsLoaded ? <span className="inline-block h-4 w-44 animate-pulse rounded bg-white/20 align-middle" /> : doneCount === 3 ? "All 3 reports sent today. Great work! 🎉" : <><b className="text-white"><AnimatedNumber value={doneCount} /> of 3</b> reports sent today</>}
             </p>
           </div>
-          <WaBadge state={wa} />
+          <div className="animate-fade-up [animation-delay:240ms]"><WaBadge state={wa} /></div>
         </div>
       </div>
 
-      <main className="mx-auto -mt-14 max-w-5xl space-y-5 px-4 pb-10">
+      <main className="relative mx-auto -mt-14 max-w-5xl space-y-5 px-4 pb-10">
         {alert && alert.slot === activeSlot && !sentToday(alert.slot) && <WarningBanner alert={alert} onWrite={() => { setAlert(null); document.getElementById("raw")?.focus(); }} onClose={() => setAlert(null)} />}
 
         {/* Timeline */}
         <section className="grid gap-3 sm:grid-cols-3">
-          {timeline.map((t) => {
+          {timeline.map((t, i) => {
             const selected = t.id === activeSlot;
+            const live = t.state === "open" || t.state === "due";
+            const elapsed = live ? Math.min(100, Math.max(0, (-t.opensIn / (t.closesIn - t.opensIn)) * 100)) : t.state === "upcoming" ? 0 : 100;
             return (
               <div
                 key={t.id}
-                className={`relative overflow-hidden rounded-2xl border p-4 shadow-sm ${selected ? "border-emerald-500 bg-white ring-2 ring-emerald-500/30" : t.state === "sent" ? "border-slate-200 bg-white" : "border-slate-200 bg-slate-50 text-slate-500"}`}
+                style={{ "--i": i } as React.CSSProperties}
+                className={`card card-hover stagger relative animate-fade-up overflow-hidden p-4 ${selected ? "border-emerald-400 ring-4 ring-emerald-500/15" : t.state === "sent" ? "" : "bg-slate-50/80"}`}
               >
-                <div className="flex items-start justify-between">
-                  <span className="text-2xl">{t.emoji}</span>
-                  <SlotPill state={t.state} />
+                {selected && <span className="pointer-events-none absolute -right-10 -top-10 h-28 w-28 rounded-full bg-emerald-400/15 blur-2xl" />}
+                <div className="relative flex items-start justify-between">
+                  <span className={`grid h-11 w-11 place-items-center rounded-xl text-2xl transition-transform duration-300 ${selected ? "bg-emerald-50 ring-1 ring-emerald-200" : "bg-white ring-1 ring-slate-200"}`}>{t.emoji}</span>
+                  {reportsLoaded ? <SlotPill state={t.state} /> : <Skeleton className="h-5 w-16 rounded-full" />}
                 </div>
-                <p className="mt-2 font-semibold text-slate-900">{t.label}</p>
-                <p className="text-sm text-slate-500">🕒 {t.opensAt} – {t.closesAt}</p>
-                <p className="mt-0.5 text-xs text-slate-400">
-                  {t.state === "sent" && t.sentAt && <>Sent at {new Date(t.sentAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</>}
-                  {t.state === "upcoming" && <>Opens in {fmtGap(t.opensIn)}</>}
-                  {(t.state === "open" || t.state === "due") && <>Open now · closes in {fmtGap(t.closesIn)}</>}
+                <p className="relative mt-3 font-bold text-slate-900">{t.label}</p>
+                <p className="relative text-sm text-slate-500">{t.opensAt} – {t.closesAt}</p>
+                {!reportsLoaded ? <Skeleton className="relative mt-2 h-3 w-28" /> : <p className={`relative mt-1 text-xs font-medium ${live ? "text-amber-600" : t.state === "sent" ? "text-emerald-600" : t.state === "missed" ? "text-red-500" : "text-slate-400"}`}>
+                  {t.state === "sent" && t.sentAt && <>✓ Sent at {new Date(t.sentAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</>}
+                  {t.state === "upcoming" && <>🔒 Opens in {fmtGap(t.opensIn)}</>}
+                  {live && <>⏳ Closes in {fmtGap(t.closesIn)}</>}
                   {t.state === "missed" && <>Closed – not sent</>}
-                </p>
-                <span className={`absolute inset-x-0 bottom-0 h-1 ${t.state === "sent" ? "bg-emerald-500" : t.state === "due" || t.state === "open" ? "bg-amber-400" : t.state === "missed" ? "bg-red-400" : "bg-slate-200"}`} />
+                </p>}
+                <span className="absolute inset-x-0 bottom-0 h-1 bg-slate-100">
+                  <span
+                    className={`block h-full transition-[width] duration-1000 ease-out ${t.state === "sent" ? "bg-gradient-to-r from-emerald-400 to-teal-500" : live ? "bg-gradient-to-r from-amber-300 to-orange-400" : t.state === "missed" ? "bg-red-300" : ""}`}
+                    style={{ width: `${t.state === "sent" ? 100 : elapsed}%` }}
+                  />
+                </span>
               </div>
             );
           })}
@@ -321,58 +332,82 @@ function ReportPage() {
         <div className="grid gap-5 lg:grid-cols-[1fr_300px]">
           {/* Composer */}
           {!current ? (
-            <section className="card grid h-fit place-items-center self-start p-10 text-center">
-              <span className="text-5xl">🌙</span>
-              <h2 className="mt-3 text-lg font-bold">Reports are closed right now</h2>
+            <section className="card grid h-fit animate-fade-up place-items-center self-start p-10 text-center [animation-delay:200ms]">
+              <span className="grid h-20 w-20 animate-float place-items-center rounded-full bg-gradient-to-br from-indigo-100 to-slate-100 text-5xl">🌙</span>
+              <h2 className="mt-4 text-lg font-bold">Reports are closed right now</h2>
               <p className="mt-1 max-w-sm text-sm text-slate-500">
                 {nextOpen ? <>The {nextOpen.label.toLowerCase()} opens at <b>{nextOpen.opensAt}</b>.</> : <>The morning report opens at <b>{to12h(sched.startTime)}</b> on the next work day.</>}
               </p>
-              <ul className="mt-5 space-y-1 text-sm text-slate-600">
-                {timeline.map((t) => <li key={t.id}>{t.emoji} {t.label}: <b>{t.opensAt} – {t.closesAt}</b></li>)}
+              <ul className="mt-5 w-full max-w-xs space-y-1.5 text-sm text-slate-600">
+                {timeline.map((t) => <li key={t.id} className="flex justify-between rounded-lg bg-slate-50 px-3 py-1.5"><span>{t.emoji} {t.short}</span><b>{t.opensAt} – {t.closesAt}</b></li>)}
               </ul>
-              {error && <p className="mt-4 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+              {error && <p className="mt-4 animate-shake rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
             </section>
           ) : (
-          <section className="card overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
+          <section className="card animate-fade-up overflow-hidden [animation-delay:200ms]">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-gradient-to-r from-emerald-50/70 to-transparent px-5 py-4">
               <div>
-                <h2 className="text-lg font-bold">{current.emoji} {current.label}</h2>
+                <h2 className="flex items-center gap-2 text-lg font-bold">
+                  {current.emoji} {current.label}
+                  <span className="relative ml-1 flex h-2.5 w-2.5"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500" /></span>
+                </h2>
                 <p className="text-sm text-slate-500">{current.prompt} <span className="text-slate-400">· open until {current.closesAt}</span></p>
               </div>
               <Stepper index={stepIndex} />
             </div>
 
+            {step === "done" ? (
+              <div className="flex animate-fade-in flex-col items-center px-5 py-10 text-center">
+                <SuccessCheck className="h-16 w-16" />
+                <h3 className="mt-4 text-xl font-bold">Report sent!</h3>
+                <p className="mt-1 max-w-md text-sm text-slate-500">{notice}</p>
+                <button className="btn-secondary mt-6" onClick={() => { setNotice(""); setStep("write"); }}>✍️ Write an update</button>
+              </div>
+            ) : (
             <div className="p-5">
               {!user.groupName && (
-                <p className="mb-4 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">No WhatsApp group is set for you yet. Ask your admin to set it.</p>
+                <p className="mb-4 animate-fade-up rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">No WhatsApp group is set for you yet. Ask your admin to set it.</p>
               )}
               {sentToday(current.id) && step === "write" && (
-                <p className="mb-4 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-800">✓ You already sent this report today. You can send an update if you want.</p>
+                <p className="mb-4 animate-fade-up rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">✓ You already sent this report today. You can send an update if you want.</p>
               )}
 
               <label className="label" htmlFor="raw">Write in your own words – any language is fine</label>
-              <textarea
-                id="raw"
-                className="input min-h-40 resize-y text-[15px] leading-relaxed"
-                placeholder="e.g. aaj client ki website ka login page fix kiya, then meeting with design team about new banner"
-                value={raw}
-                onChange={(e) => { setRaw(e.target.value); if (step !== "write") { setStep("write"); setPendingId(null); } }}
-                disabled={busy}
-              />
+              <div className="relative">
+                <textarea
+                  id="raw"
+                  className={`input min-h-40 resize-y text-[15px] leading-relaxed ${step === "polishing" ? "opacity-60" : ""}`}
+                  placeholder="e.g. aaj client ki website ka login page fix kiya, then meeting with design team about new banner"
+                  value={raw}
+                  onChange={(e) => { setRaw(e.target.value); if (step !== "write") { setStep("write"); setPendingId(null); } }}
+                  disabled={busy}
+                />
+                {step === "polishing" && (
+                  <div className="absolute inset-0 grid animate-fade-in place-items-center overflow-hidden rounded-xl">
+                    <div className="absolute inset-0 animate-shimmer bg-[linear-gradient(110deg,transparent_25%,rgb(16_185_129/0.14)_50%,transparent_75%)] bg-[length:200%_100%]" />
+                    <span className="relative flex items-center gap-2 rounded-full bg-white/95 px-4 py-2 text-sm font-semibold text-emerald-700 shadow-lg ring-1 ring-emerald-100">
+                      <span className="animate-spin [animation-duration:2.5s]">✨</span> AI is polishing your report <Dots />
+                    </span>
+                  </div>
+                )}
+              </div>
 
-              {(step === "write" || step === "polishing" || step === "done") && (
+              {(step === "write" || step === "polishing") && (
                 <div className="mt-4 flex items-center justify-between gap-3">
-                  <span className="text-xs text-slate-400">{raw.trim().length > 0 && `${raw.trim().length} characters`}</span>
+                  <span className="text-xs text-slate-400 tabular-nums">{raw.trim().length > 0 && `${raw.trim().length} characters`}</span>
                   <button className="btn-primary px-5" onClick={polish} disabled={raw.trim().length < 3 || step === "polishing" || !user.groupName}>
-                    {step === "polishing" ? <><Spinner /> AI is polishing…</> : "✨ Polish with AI"}
+                    {step === "polishing" ? <><Spinner /> Polishing…</> : "✨ Polish with AI"}
                   </button>
                 </div>
               )}
 
               {(step === "preview" || step === "sending") && (
-                <div className="mt-5">
-                  <label className="label" htmlFor="polished">Polished report – check it and edit if needed</label>
-                  <div className="rounded-2xl bg-[#e7f3ee] p-3">
+                <div className="mt-5 animate-fade-up">
+                  <label className="label flex items-center gap-2" htmlFor="polished">
+                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-700">✨ AI</span>
+                    Polished report – check it and edit if needed
+                  </label>
+                  <div className={`relative rounded-2xl bg-gradient-to-br from-[#dff3ea] to-[#e9f6f1] p-3 ${step === "sending" ? "animate-pulse" : ""}`}>
                     <textarea
                       id="polished"
                       className="input min-h-40 resize-y border-transparent bg-white text-[15px] leading-relaxed shadow-sm"
@@ -383,36 +418,41 @@ function ReportPage() {
                   </div>
                   <div className="mt-4 flex flex-wrap justify-end gap-2">
                     <button className="btn-secondary" onClick={polish} disabled={step === "sending"}>↻ Polish again</button>
-                    {pendingId && <button className="btn-secondary" onClick={() => copyText(pendingMessage)}>Copy text</button>}
+                    {pendingId && <button className="btn-secondary" onClick={() => copyText(pendingMessage)}>📋 Copy text</button>}
                     <button className="btn-primary px-5" onClick={send} disabled={step === "sending" || !polished.trim()}>
-                      {step === "sending" ? <><Spinner /> Sending via WhatsApp…</> : pendingId ? "Try again" : <>Send to “{user.groupName}” →</>}
+                      {step === "sending" ? <><Spinner /> Sending via WhatsApp…</> : pendingId ? "↻ Try again" : <>Send to “{user.groupName}” →</>}
                     </button>
                   </div>
                 </div>
               )}
 
-              {error && <p className="mt-4 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+              {error && <p key={error} className="mt-4 animate-shake rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
               {notice && (
-                <p className="mt-4 flex items-center gap-2 rounded-xl bg-emerald-50 px-3 py-2.5 text-sm font-medium text-emerald-800">
+                <p key={notice} className="mt-4 flex animate-pop items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-sm font-medium text-emerald-800">
                   <span className="grid h-5 w-5 place-items-center rounded-full bg-emerald-600 text-xs text-white">✓</span> {notice}
                 </p>
               )}
             </div>
+            )}
           </section>
           )}
 
           {/* Side panel */}
           <aside className="space-y-5">
-            <div className="card p-5">
-              <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">Today&apos;s progress</h3>
-              <div className="mb-3 h-2 overflow-hidden rounded-full bg-slate-100">
-                <div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${(doneCount / 3) * 100}%` }} />
+            <div className="card animate-fade-up p-5 [animation-delay:280ms]">
+              <h3 className="mb-4 text-xs font-bold uppercase tracking-wider text-slate-500">Today&apos;s progress</h3>
+              <div className="mb-4 flex items-center gap-4">
+                <ProgressRing value={doneCount / 3} />
+                <div>
+                  <p className="text-2xl font-extrabold text-slate-900"><AnimatedNumber value={doneCount} /><span className="text-base font-semibold text-slate-400">/3</span></p>
+                  <p className="text-xs text-slate-500">reports sent</p>
+                </div>
               </div>
               <ul className="space-y-2 text-sm">
                 {timeline.map((t) => (
                   <li key={t.id} className="flex items-center justify-between">
                     <span className="text-slate-700">{t.emoji} {t.short}</span>
-                    <SlotPill state={t.state} />
+                    {reportsLoaded ? <SlotPill state={t.state} /> : <Skeleton className="h-5 w-14 rounded-full" />}
                   </li>
                 ))}
               </ul>
@@ -421,26 +461,30 @@ function ReportPage() {
               </p>
             </div>
 
-            <div className="card p-5">
-              <h3 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-500">Reminders</h3>
-              {wa === "NO_EXTENSION" ? (
+            <div className="card animate-fade-up p-5 [animation-delay:360ms]">
+              <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">Reminders</h3>
+              {wa === "CHECKING" ? (
+                <div className="space-y-2"><Skeleton className="h-3 w-full" /><Skeleton className="h-3 w-5/6" /><Skeleton className="h-3 w-2/3" /></div>
+              ) : wa === "NO_EXTENSION" ? (
                 <>
                   <p className="text-sm text-slate-600">
                     Install the WorkPing Chrome extension for alarms that pop up over any tab. Until then, alarms work only while this tab is open.
                   </p>
                   <a href="/setup" className="btn-primary mt-3 w-full">Install the extension →</a>
                   {notifPerm === "default" && (
-                    <button className="btn-primary mt-3 w-full" onClick={enableNotifications}>🔔 Turn on desktop alerts</button>
+                    <button className="btn-secondary mt-2 w-full" onClick={enableNotifications}>🔔 Turn on desktop alerts</button>
                   )}
                   {notifPerm === "denied" && <p className="mt-2 text-xs text-red-600">Notifications are blocked for this site. Allow them in Chrome&apos;s site settings.</p>}
                   {notifPerm === "granted" && <p className="mt-2 text-xs font-medium text-emerald-700">✓ Desktop alerts are on</p>}
                 </>
               ) : (
                 <p className="text-sm text-slate-600">
-                  <span className="font-medium text-emerald-700">✓ Alarms are on.</span> At {to12h(sched.startTime)}, {to12h(sched.midTime)} and {to12h(sched.endTime)} you&apos;ll get an alarm and a popup, even on another tab – with {WARN_COUNT} warnings until you send.
+                  <span className="font-semibold text-emerald-700">✓ Alarms are on.</span> At {to12h(sched.startTime)}, {to12h(sched.midTime)} and {to12h(sched.endTime)} you&apos;ll get an alarm and a popup, even on another tab – with {WARN_COUNT} warnings until you send.
                 </p>
               )}
-              <button className="btn-secondary mt-3 w-full text-xs" onClick={() => playAlarm(1)}>▶ Test alarm sound</button>
+              <button className="btn-secondary group mt-3 w-full text-xs" onClick={() => playAlarm(1)}>
+                <span className="transition-transform group-hover:scale-125">🔊</span> Test alarm sound
+              </button>
             </div>
           </aside>
         </div>
@@ -449,28 +493,54 @@ function ReportPage() {
   );
 }
 
+function ProgressRing({ value }: { value: number }) {
+  const r = 26;
+  const c = 2 * Math.PI * r;
+  return (
+    <svg viewBox="0 0 64 64" className="h-16 w-16 -rotate-90">
+      <circle cx="32" cy="32" r={r} fill="none" strokeWidth="7" className="stroke-slate-100" />
+      <circle
+        cx="32" cy="32" r={r} fill="none" strokeWidth="7" strokeLinecap="round"
+        stroke="url(#ring)" strokeDasharray={c} strokeDashoffset={c * (1 - value)}
+        className="transition-[stroke-dashoffset] duration-1000 ease-out"
+      />
+      <defs>
+        <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stopColor="#34d399" /><stop offset="100%" stopColor="#0d9488" /></linearGradient>
+      </defs>
+    </svg>
+  );
+}
+
 function WarningBanner({ alert, onWrite, onClose }: { alert: { slot: Slot; n: number; of: number }; onWrite: () => void; onClose: () => void }) {
   const s = SLOTS.find((x) => x.id === alert.slot)!;
   const final = alert.n >= alert.of;
-  const tone = final
-    ? "from-red-600 to-rose-600 animate-[pulse_1.6s_ease-in-out_infinite]"
-    : alert.n > 1
-      ? "from-amber-500 to-orange-500"
-      : "from-emerald-600 to-teal-600";
+  const tone = final ? "from-red-600 via-rose-600 to-red-700" : alert.n > 1 ? "from-amber-500 via-orange-500 to-amber-600" : "from-emerald-600 via-teal-600 to-emerald-700";
   // A pop-up over the whole page that can't be missed.
   return (
-    <div className="fixed inset-0 z-30 grid place-items-center bg-slate-900/60 px-4 backdrop-blur-sm" role="alertdialog" aria-modal="true">
-      <div className={`w-full max-w-md overflow-hidden rounded-3xl bg-gradient-to-br ${tone} p-7 text-center text-white shadow-2xl`}>
-        <span className="mx-auto grid h-20 w-20 animate-bounce place-items-center rounded-full bg-white/20 text-4xl">{final ? "🚨" : alert.n > 1 ? "⚠️" : "🔔"}</span>
-        <p className="mt-4 text-xs font-bold uppercase tracking-widest text-white/80">
-          {final ? `Final warning · ${alert.n} of ${alert.of}` : `Warning ${alert.n} of ${alert.of}`}
-        </p>
-        <p className="mt-1 text-2xl font-bold">
-          {final ? `Your ${s.label.toLowerCase()} is still not sent!` : alert.n > 1 ? `Your ${s.label.toLowerCase()} is overdue` : `Time for your ${s.label.toLowerCase()}`}
-        </p>
-        <p className="mt-2 text-white/85">{s.prompt}</p>
-        <button onClick={onWrite} className="btn mt-6 w-full bg-white py-3 text-base text-slate-900 hover:bg-white/90">✍️ Write it now</button>
-        <button onClick={onClose} className="mt-3 text-sm text-white/80 underline-offset-2 hover:underline">Remind me later</button>
+    <div className="fixed inset-0 z-40 grid animate-fade-in place-items-center bg-slate-950/60 px-4 backdrop-blur-md" role="alertdialog" aria-modal="true">
+      <div className={`relative w-full max-w-md animate-pop overflow-hidden rounded-3xl bg-gradient-to-br ${tone} p-8 text-center text-white shadow-2xl ${final ? "ring-4 ring-red-400/50" : ""}`}>
+        <HeroBg />
+        <div className="relative">
+          <span className="relative mx-auto grid h-24 w-24 place-items-center">
+            <span className="absolute inset-0 animate-ping rounded-full bg-white/25" />
+            <span className="absolute inset-2 rounded-full bg-white/15" />
+            <span className="relative animate-wiggle text-5xl">{final ? "🚨" : alert.n > 1 ? "⚠️" : "🔔"}</span>
+          </span>
+          <p className="mt-5 text-xs font-bold uppercase tracking-[0.2em] text-white/80">
+            {final ? `Final warning · ${alert.n} of ${alert.of}` : `Warning ${alert.n} of ${alert.of}`}
+          </p>
+          <div className="mx-auto mt-2 flex w-32 gap-1.5">
+            {Array.from({ length: alert.of }).map((_, i) => (
+              <span key={i} className={`h-1.5 flex-1 rounded-full ${i < alert.n ? "bg-white" : "bg-white/25"}`} />
+            ))}
+          </div>
+          <p className="mt-4 text-2xl font-extrabold leading-tight">
+            {final ? `Your ${s.label.toLowerCase()} is still not sent!` : alert.n > 1 ? `Your ${s.label.toLowerCase()} is overdue` : `Time for your ${s.label.toLowerCase()}`}
+          </p>
+          <p className="mt-2 text-white/85">{s.prompt}</p>
+          <button onClick={onWrite} className="btn mt-7 w-full bg-white py-3.5 text-base text-slate-900 shadow-xl hover:bg-white/90">✍️ Write it now</button>
+          <button onClick={onClose} className="mt-3 text-sm text-white/80 underline-offset-2 transition hover:text-white hover:underline">Remind me later</button>
+        </div>
       </div>
     </div>
   );
@@ -482,19 +552,19 @@ function Stepper({ index }: { index: number }) {
     <ol className="flex items-center gap-2 text-xs font-semibold">
       {steps.map((s, i) => (
         <li key={s} className="flex items-center gap-2">
-          <span className={`grid h-6 w-6 place-items-center rounded-full ${i < index ? "bg-emerald-600 text-white" : i === index ? "bg-emerald-100 text-emerald-700 ring-2 ring-emerald-500" : "bg-slate-100 text-slate-400"}`}>
+          <span className={`grid h-6 w-6 place-items-center rounded-full transition-all duration-500 ${i < index ? "scale-100 bg-emerald-600 text-white" : i === index ? "scale-110 bg-emerald-100 text-emerald-700 ring-2 ring-emerald-500" : "bg-slate-100 text-slate-400"}`}>
             {i < index ? "✓" : i + 1}
           </span>
-          <span className={i <= index ? "text-slate-700" : "text-slate-400"}>{s}</span>
-          {i < steps.length - 1 && <span className="h-px w-4 bg-slate-200" />}
+          <span className={`transition-colors duration-500 ${i <= index ? "text-slate-700" : "text-slate-400"}`}>{s}</span>
+          {i < steps.length - 1 && (
+            <span className="h-0.5 w-5 overflow-hidden rounded-full bg-slate-200">
+              <span className={`block h-full bg-emerald-500 transition-[width] duration-500 ${i < index ? "w-full" : "w-0"}`} />
+            </span>
+          )}
         </li>
       ))}
     </ol>
   );
-}
-
-function Spinner() {
-  return <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />;
 }
 
 type SlotState = "sent" | "open" | "due" | "upcoming" | "missed";
@@ -503,27 +573,34 @@ function SlotPill({ state }: { state: SlotState }) {
   const map = {
     sent: ["Sent", "bg-emerald-100 text-emerald-700"],
     open: ["Open now", "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-300"],
-    due: ["Due now", "bg-amber-100 text-amber-700"],
+    due: ["Due now", "bg-amber-100 text-amber-700 animate-pulse"],
     upcoming: ["Locked", "bg-slate-100 text-slate-500"],
     missed: ["Missed", "bg-red-100 text-red-700"],
   } as const;
   const [text, cls] = map[state];
-  return <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${cls}`}>{text}</span>;
+  return <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold transition-colors duration-500 ${cls}`}>{text}</span>;
 }
 
 function WaBadge({ state }: { state: WaState }) {
   const map: Record<WaState, [string, string]> = {
-    CHECKING: ["Checking WhatsApp…", "bg-white/15 text-white"],
+    CHECKING: ["Checking WhatsApp…", "bg-white/15 text-white ring-1 ring-white/20"],
     NO_EXTENSION: ["Extension not installed", "bg-red-500/90 text-white"],
-    NOT_OPEN: ["WhatsApp opens when you send", "bg-white/15 text-white"],
+    NOT_OPEN: ["WhatsApp opens when you send", "bg-white/15 text-white ring-1 ring-white/20"],
     LOADING: ["WhatsApp Web loading…", "bg-amber-400/90 text-amber-950"],
     NOT_LOGGED_IN: ["WhatsApp Web: please log in", "bg-red-500/90 text-white"],
-    LOGGED_IN: ["WhatsApp Web connected", "bg-white text-emerald-700"],
+    LOGGED_IN: ["WhatsApp Web connected", "bg-white text-emerald-700 shadow-lg shadow-emerald-950/20"],
   };
   const [text, cls] = map[state];
   return (
-    <span className={`inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold backdrop-blur ${cls}`}>
-      <span className={`h-2 w-2 rounded-full ${state === "LOGGED_IN" ? "bg-emerald-500" : state === "CHECKING" || state === "NOT_OPEN" ? "bg-white/70" : "bg-current"}`} />
+    <span key={state} className={`inline-flex animate-scale-in items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold backdrop-blur ${cls}`}>
+      {state === "CHECKING" || state === "LOADING" ? (
+        <Spinner className="h-3 w-3" light={state === "CHECKING"} />
+      ) : (
+        <span className="relative flex h-2 w-2">
+          {state === "LOGGED_IN" && <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />}
+          <span className={`relative inline-flex h-2 w-2 rounded-full ${state === "LOGGED_IN" ? "bg-emerald-500" : state === "NOT_OPEN" ? "bg-white/70" : "bg-current"}`} />
+        </span>
+      )}
       {text}
     </span>
   );

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { checkWhatsApp } from "@/lib/extension";
 import { to12h, type ScheduleTimes } from "@/lib/time";
+import { HeroBg, Logo, Spinner } from "@/components/ui";
 
 type Ext = "checking" | "missing" | "not-linked" | "ready";
 type Wa = "checking" | "LOGGED_IN" | "NOT_LOGGED_IN" | "NOT_OPEN" | "LOADING" | "unknown";
@@ -64,22 +65,24 @@ export default function SetupPage() {
 
   return (
     <div className="min-h-screen">
-      <div className="bg-gradient-to-br from-emerald-900 via-emerald-700 to-teal-600 pb-20 pt-10 text-white">
-        <div className="mx-auto max-w-3xl px-4">
-          <span className="flex items-center gap-2 text-lg font-bold">
-            <span className="grid h-9 w-9 place-items-center rounded-xl bg-white/15 ring-1 ring-white/30">W</span>
+      <div className="hero pb-20 pt-10">
+        <HeroBg />
+        <div className="relative mx-auto max-w-3xl px-4">
+          <span className="flex animate-fade-up items-center gap-2.5 text-lg font-extrabold tracking-tight">
+            <Logo size="h-9 w-9" />
             WorkPing{company && <span className="font-normal text-emerald-100"> · {company}</span>}
           </span>
-          <h1 className="mt-6 text-3xl font-bold">Set up WorkPing on your computer</h1>
-          <p className="mt-2 max-w-xl text-emerald-100">
+          <h1 className="mt-6 animate-fade-up text-3xl font-extrabold tracking-tight [animation-delay:80ms] sm:text-4xl">Set up WorkPing on your computer</h1>
+          <p className="mt-2 max-w-xl animate-fade-up text-emerald-100 [animation-delay:160ms]">
             Takes about 5 minutes, once. Use <b>Google Chrome</b> on your work computer. The checks below turn green by themselves as you go.
           </p>
         </div>
       </div>
 
-      <main className="mx-auto -mt-12 max-w-3xl space-y-4 px-4 pb-16">
+      <main className="relative mx-auto -mt-12 max-w-3xl space-y-4 px-4 pb-16">
+        <Progress done={[installed, ext === "ready", waOk].filter(Boolean).length} />
         <Step n={1} done={installed} title="Download and install the WorkPing extension">
-          <a href="/WorkPing-extension.zip" download className="btn-primary">⬇ Download WorkPing extension</a>
+          <a href="/WorkPing-extension.zip" download className="btn-primary group"><span className="transition-transform group-hover:translate-y-0.5">⬇</span> Download WorkPing extension</a>
           <ol className="mt-4 list-decimal space-y-1.5 pl-5 text-sm text-slate-600">
             <li>Open the downloaded zip and <b>extract</b> it (right-click → <i>Extract All…</i>). Put the <b>WorkPing-extension</b> folder somewhere it can stay, e.g. Documents. Don&apos;t delete it later.</li>
             <li>
@@ -134,7 +137,7 @@ export default function SetupPage() {
         </Step>
 
         {sched && (
-          <section className="card p-5">
+          <section className="card animate-fade-up p-5 [animation-delay:500ms]">
             <h2 className="mb-3 font-bold">When to send your reports</h2>
             <div className="grid gap-2 sm:grid-cols-3">
               {[
@@ -142,7 +145,7 @@ export default function SetupPage() {
                 ["☀️", "Mid-day", sched.midOpen, sched.endOpen, sched.midTime],
                 ["🌙", "End of day", sched.endOpen, sched.dayClose, sched.endTime],
               ].map(([e, name, from, to, alarm]) => (
-                <div key={name} className="rounded-xl bg-slate-50 p-3 text-sm">
+                <div key={name} className="rounded-xl bg-slate-50 p-3 text-sm ring-1 ring-slate-100 transition duration-300 hover:-translate-y-0.5 hover:bg-white hover:shadow-md">
                   <p className="font-semibold">{e} {name}</p>
                   <p className="text-slate-600">{to12h(from)} – {to12h(to)}</p>
                   <p className="text-xs text-slate-400">🔔 alarm at {to12h(alarm)}</p>
@@ -159,11 +162,29 @@ export default function SetupPage() {
   );
 }
 
+function Progress({ done }: { done: number }) {
+  const pct = Math.round((done / 3) * 100);
+  return (
+    <div className="card animate-fade-up p-4">
+      <div className="mb-2 flex items-center justify-between text-sm">
+        <span className="font-semibold text-slate-700">{done === 3 ? "🎉 All checks passed. You're ready!" : "Setup progress"}</span>
+        <span className="font-bold tabular-nums text-emerald-700">{done}/3 checks</span>
+      </div>
+      <div className="h-2 overflow-hidden rounded-full bg-slate-100">
+        <div className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-teal-500 transition-[width] duration-700 ease-out" style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+  );
+}
+
 function Step({ n, title, done, children }: { n: number; title: string; done: boolean; children: React.ReactNode }) {
   return (
-    <section className={`card p-5 ${done ? "border-emerald-300" : ""}`}>
+    <section style={{ animationDelay: `${n * 80}ms` }} className={`card animate-fade-up p-5 ${done ? "border-emerald-300 bg-gradient-to-br from-emerald-50/50 to-white" : ""}`}>
       <h2 className="mb-3 flex items-center gap-3 font-bold">
-        <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-full text-sm ${done ? "bg-emerald-600 text-white" : "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"}`}>
+        <span
+          key={String(done)}
+          className={`grid h-8 w-8 shrink-0 animate-pop place-items-center rounded-full text-sm ${done ? "bg-gradient-to-br from-emerald-400 to-teal-600 text-white shadow-md shadow-emerald-600/30" : "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"}`}
+        >
           {done ? "✓" : n}
         </span>
         {title}
@@ -174,10 +195,18 @@ function Step({ n, title, done, children }: { n: number; title: string; done: bo
 }
 
 function Status({ ok, wait, okText, badText }: { ok: boolean; wait: boolean; okText: string; badText: string }) {
-  if (wait) return <p className="mt-4 text-sm text-slate-400">Checking…</p>;
+  if (wait)
+    return (
+      <p className="mt-4 flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-500">
+        <Spinner className="h-3.5 w-3.5" light={false} /> Checking…
+      </p>
+    );
   return (
-    <p className={`mt-4 flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium ${ok ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"}`}>
-      <span>{ok ? "✅" : "⏳"}</span> {ok ? okText : badText}
+    <p
+      key={String(ok)}
+      className={`mt-4 flex animate-fade-up items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium ${ok ? "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200" : "bg-amber-50 text-amber-800 ring-1 ring-amber-200"}`}
+    >
+      {ok ? <span>✅</span> : <span className="ml-1 mr-0.5 h-2 w-2 shrink-0 animate-pulse rounded-full bg-amber-500" />} {ok ? okText : badText}
     </p>
   );
 }
