@@ -38,7 +38,6 @@ export async function POST(req: Request) {
   if (openSlot(s, minutes) !== parsed.data.slot) return fail(closedMessage(parsed.data.slot, s, minutes), 409);
   const finalMessage = buildWhatsAppMessage({
     slot: parsed.data.slot,
-    name: user.name,
     day,
     body: parsed.data.polishedText,
   });

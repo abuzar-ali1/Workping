@@ -95,12 +95,12 @@ export function prettyDate(day: string) {
   });
 }
 
-/** The exact text posted to WhatsApp (uses WhatsApp *bold* formatting). */
-export function buildWhatsAppMessage(opts: { slot: Slot; name: string; day: string; body: string }) {
+/** The exact text posted to WhatsApp (uses WhatsApp *bold* formatting).
+ *  No name in the message; the date is shown only on the morning (first) report of the day. */
+export function buildWhatsAppMessage(opts: { slot: Slot; day: string; body: string }) {
   return [
     `${SLOT_EMOJI[opts.slot]} *${SLOT_LABEL[opts.slot]}*`,
-    `*Name:* ${opts.name}`,
-    `*Date:* ${prettyDate(opts.day)}`,
+    ...(opts.slot === "START" ? [`*Date:* ${prettyDate(opts.day)}`] : []),
     "",
     opts.body.trim(),
   ].join("\n");
