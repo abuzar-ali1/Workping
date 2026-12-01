@@ -96,12 +96,22 @@ export function prettyDate(day: string) {
 }
 
 /** The exact text posted to WhatsApp (uses WhatsApp *bold* formatting).
- *  No name in the message; the date is shown only on the morning (first) report of the day. */
+ *  No name and no emojis in the message; the date is shown only on the morning (first) report of the day. */
 export function buildWhatsAppMessage(opts: { slot: Slot; day: string; body: string }) {
   return [
-    `${SLOT_EMOJI[opts.slot]} *${SLOT_LABEL[opts.slot]}*`,
+    `*${SLOT_LABEL[opts.slot]}*`,
     ...(opts.slot === "START" ? [`*Date:* ${prettyDate(opts.day)}`] : []),
     "",
-    opts.body.trim(),
+    stripEmojis(opts.body),
   ].join("\n");
+}
+
+/** Removes emojis (and the invisible joiners/variation marks they use), keeping normal text and "•" bullets. */
+export function stripEmojis(text: string) {
+  return text
+    .replace(/[\p{Extended_Pictographic}\p{Regional_Indicator}\u{1F3FB}-\u{1F3FF}‍️⃣]/gu, "")
+    .split("\n")
+    .map((line) => line.replace(/[ \t]{2,}/g, " ").trimEnd())
+    .join("\n")
+    .trim();
 }

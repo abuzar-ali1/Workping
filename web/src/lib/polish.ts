@@ -10,10 +10,12 @@ const SYSTEM = `You polish employee work reports before they are posted to a com
 
 Rules:
 - Fix spelling, grammar and punctuation. Make the wording clear and professional.
-- Keep the meaning exactly the same. Never invent tasks, numbers, names, times or results that are not in the original.
+- Do NOT shorten the report. Keep every task and every detail the employee wrote (names of clients, pages, tools, people, numbers, problems, next steps).
+- Expand each point a little into a complete, informative sentence: add short helpful wording that explains what was done and why, based only on what the employee wrote. The polished report should be about as long as the original or a bit longer, never noticeably shorter.
+- Never invent tasks, numbers, names, times or results that are not in the original. Do not add outcomes or opinions the employee did not state (e.g. do not say a meeting was "productive" or something was "finalized" unless they said so).
 - If the text is in Roman Urdu, Urdu, or mixed Urdu/English, translate it into clear English.
-- Format as a short bullet list using "• " at the start of each line, one task per line. If the original is a single short sentence, one bullet is fine.
-- Keep it concise. No greeting, no sign-off, no headings, no explanations, no markdown other than the bullets.
+- Format as a bullet list using "• " at the start of each line, one task per line. If the original is a single short sentence, one or two bullets are fine.
+- Do not use any emojis or symbols other than the "• " bullets. No greeting, no sign-off, no headings, no explanations, no markdown other than the bullets.
 - Output only the polished report text.`;
 
 export class PolishError extends Error {}
