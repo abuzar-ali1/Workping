@@ -1,0 +1,178 @@
+# WorkPing
+
+Employees write their start, mid-day and end-of-day task reports. AI polishes the text, and the report is sent to their WhatsApp group **from their own number**, through their own WhatsApp Web.
+
+```
+WorkPing/
+├── web/         Web app (Next.js): login, report page, admin page, AI polishing, database
+└── extension/   Chrome extension: reminders + sends the report through WhatsApp Web
+```
+
+---
+
+## 1. Run it on this computer
+
+Open PowerShell in the `web` folder:
+
+```powershell
+cd "$HOME\Desktop\WorkPing\web"
+```
+
+```powershell
+npm run dev
+```
+
+Then open http://localhost:3000.
+
+- **Admin logins:** in `web/ADMIN-LOGINS.txt` (private, never upload it). Each admin can change their password with the **Change password** button.
+- **Test employee:** `TEST_EMPLOYEE_EMAIL` / `TEST_EMPLOYEE_PASSWORD` in `web/.env`.
+
+### Add the AI key (needed for "Polish with AI")
+**Free option: Google Gemini**
+1. Go to https://aistudio.google.com/apikey and sign in with a Google account.
+2. Click **Create API key** and copy it.
+3. Open `web/.env` and paste it: `GEMINI_API_KEY="..."`
+4. Stop the app (Ctrl+C) and run `npm run dev` again.
+
+The free tier has daily limits, and Google may use free-tier text to improve its products. For private reports, switch to a paid plan later.
+
+**Paid option: Claude.** Put a key from https://console.anthropic.com in `ANTHROPIC_API_KEY` and set `AI_PROVIDER="claude"`.
+
+---
+
+## 2. Install the Chrome extension (each employee, once)
+
+**Easiest:** send employees `<your WorkPing address>/setup`. That page has the download button, the address to paste, and a checklist that turns green as each step is done. Admin → Employees → **Add employee** also gives you a ready-to-send invite message with that link and their login.
+
+By hand:
+
+1. Open Chrome and go to `chrome://extensions`
+2. Turn on **Developer mode** (top right)
+3. Click **Load unpacked** and select the `WorkPing/extension` folder
+4. The settings page opens. Enter the WorkPing web address and click **Save**.
+5. Open https://web.whatsapp.com and scan the QR code with the phone
+   (WhatsApp → Settings → Linked devices → Link a device)
+6. Reload the WorkPing tab. The badge should say **"WhatsApp Web connected"**.
+
+---
+
+## 3. How sending works
+
+1. Employee writes the report → **Polish with AI** → checks/edits the result → **Send**
+2. The extension finds the WhatsApp Web tab, or opens it in a new tab
+3. **Not logged in** → nothing is sent, and the app says *"Please log in to your WhatsApp Web"*
+4. **Logged in** → it opens the employee's group, types the report and sends it
+5. The app shows ✅ and the admin board shows **Sent**
+
+**Admin setting "Send automatically":** when it's off, the report is typed into the group and the employee presses Enter. This is the safest option for their numbers.
+
+**The group name in Admin → Employees must match the WhatsApp group name exactly.**
+
+### Report windows
+Each report can only be written and sent inside its own time window (Admin → Settings → Report windows):
+
+| Report | Allowed | Alarm |
+|---|---|---|
+| 🌅 Morning | 9:30 AM – 1:00 PM | 9:30 AM |
+| ☀️ Mid-day | 1:00 PM – 4:00 PM | 1:30 PM |
+| 🌙 End of day | 4:00 PM – 11:00 PM | 5:30 PM |
+
+Outside its window a report is **locked** (before) or **missed** (after). From 11:00 PM to 9:30 AM nothing can be sent. The server enforces this too, so it can't be bypassed. Warnings for a report stop when its window closes.
+
+### Reminders
+Report times are set in Admin → Settings (default **9:30 AM** morning, **1:30 PM** mid-day, **5:30 PM** end of day). At each time the extension:
+
+- plays an **alarm sound**, shows a Windows notification and **pops the report window up over whatever tab the employee is on**
+- if the report is not sent, warns again — **at least 3 warnings, 10 minutes apart**, each louder (the 3rd is a "FINAL WARNING" siren)
+- stops as soon as that report is sent. Notifications have **Write report now** and **Snooze 5 min** buttons.
+
+If Chrome was closed at report time, the warnings start as soon as Chrome opens. Employees can change the number of warnings (3–6), the gap, sound and work days in the extension settings, and test each warning there. Chrome must be running.
+
+Without the extension, the web page gives the same 3 warnings (sound + desktop notification + blinking tab title), but only while the WorkPing tab is open.
+
+**After updating the extension files, click the reload icon for WorkPing on `chrome://extensions`.**
+
+---
+
+## 4. If sending stops working after a WhatsApp update
+
+WhatsApp sometimes changes its web page. All the page lookups are in the `SELECTORS` list at the top of `extension/whatsapp.js`. Update them there, then click the reload icon for WorkPing on `chrome://extensions`. Employees can always use **Copy text** and paste the report by hand in the meantime.
+
+---
+
+## 5. Going live (so employees can use it)
+
+Your computer keeps working as a private test copy. The live copy runs on **Vercel** (the website) with **Supabase** (the database). You need three free accounts: Supabase, GitHub and Vercel.
+
+> **Costs:** Supabase's free plan is enough for a small team (a free project pauses after about a week with no use, so daily use keeps it awake). Vercel's free **Hobby** plan is meant for non-commercial use. For a company, Vercel expects the **Pro** plan (about $20/month).
+
+### Step 1 – Create the database (Supabase)
+1. Go to https://supabase.com → **Start your project** → sign in.
+2. **New project**. Name: `workping`. Set a **database password** and save it somewhere safe. Region: the closest to you (e.g. *South Asia (Mumbai)*).
+3. When it's ready, click **Connect** (top of the page) → **ORMs** → **Prisma**. You'll see two addresses:
+   - `DATABASE_URL` (port **6543**, transaction pooler)
+   - `DIRECT_URL` (port **5432**)
+4. Open `web/.env` and add both, with your password in place of `[YOUR-PASSWORD]`:
+   ```
+   ONLINE_DATABASE_URL="postgresql://...:6543/postgres?pgbouncer=true&connection_limit=1"
+   ONLINE_DIRECT_URL="postgresql://...:5432/postgres"
+   ```
+
+### Step 2 – Copy your data online
+Close the **Start WorkPing** window first, then in PowerShell:
+```powershell
+cd "$HOME\Desktop\WorkPing\web"
+npm run go-online
+```
+This creates the tables in Supabase and copies your settings, admins, employees (with their passwords) and all report history. It's safe to run again; nothing is copied twice.
+
+### Step 3 – Put the code on GitHub (private)
+1. On https://github.com click **New repository**. Name: `workping`. Choose **Private**. Don't add a README.
+2. In PowerShell:
+   ```powershell
+   cd "$HOME\Desktop\WorkPing\web"
+   git add -A
+   git commit -m "WorkPing"
+   git remote add origin https://github.com/YOUR-NAME/workping.git
+   git push -u origin master
+   ```
+   Your `.env`, database file and `ADMIN-LOGINS.txt` are **not** uploaded (they're in `.gitignore`).
+
+### Step 4 – Put the website online (Vercel)
+1. Go to https://vercel.com → sign in **with GitHub** → **Add New… → Project** → import `workping`.
+2. Before clicking Deploy, open **Environment Variables** and add:
+
+   | Name | Value |
+   |---|---|
+   | `DATABASE_URL` | the port-**6543** address from Step 1 |
+   | `DIRECT_URL` | the port-**5432** address from Step 1 |
+   | `AUTH_SECRET` | a new random secret (see below) |
+   | `GEMINI_API_KEY` | your Gemini key (or `ANTHROPIC_API_KEY` + `AI_PROVIDER` = `claude`) |
+
+   Make a new random secret with:
+   ```powershell
+   node -e "console.log(require('crypto').randomBytes(36).toString('base64url'))"
+   ```
+3. Click **Deploy**. After a minute or two you get an address like `https://workping-abc.vercel.app`.
+4. **Important for speed:** Vercel → your project → **Settings → Functions → Function Region**: pick the **same region as your Supabase project**. Yours is in **Tokyo**, so choose *Tokyo, Japan (hnd1)*. Then redeploy (Deployments → ⋯ → Redeploy). Every click waits on the database, so a server far from it makes the whole app slow.
+
+### Step 5 – Check it yourself
+1. Open `https://<your-address>/login` and log in with your admin account. Check **Admin → Settings** (company name, times).
+2. In your own WorkPing extension settings, change the address to the new one and click **Save**.
+3. Open `https://<your-address>/setup`. All the checks should turn green.
+
+### Step 6 – Invite employees
+1. **Admin → Employees → Add employee.** Enter name, email, a starting password and the **exact** WhatsApp group name.
+2. Click **📋 Copy invite message** and send it to that person privately. It contains the setup link and their login.
+3. They open the `/setup` link and follow it (about 5 minutes).
+
+### Updating later
+- **Changed the website code?** `git add -A`, `git commit -m "..."`, `git push`. Vercel updates the site by itself in about a minute.
+- **Changed the extension?** Raise `"version"` in `extension/manifest.json`, then run:
+  ```powershell
+  cd "$HOME\Desktop\WorkPing\web"
+  npm run pack-extension
+  ```
+  Commit and push. Employees download the zip again from `/setup`, replace their WorkPing-extension folder, and click reload ↻ on `chrome://extensions`.
+- **Changed the database (prisma/schema.prisma)?** Run `npm run go-online` again before pushing.
+- After going live, the **online** copy is the real one. Employees, reports and settings you change on your computer stay on your computer.

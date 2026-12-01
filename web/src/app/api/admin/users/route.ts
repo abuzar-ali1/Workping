@@ -1,0 +1,39 @@
+import bcrypt from "bcryptjs";
+import { z } from "zod";
+import { db } from "@/lib/db";
+import { safeUser } from "@/lib/auth";
+import { fail, json, requireAdmin } from "@/lib/api";
+
+const Create = z.object({
+  name: z.string().trim().min(1, "Name is required."),
+  email: z.string().trim().toLowerCase().email("Enter a valid email."),
+  password: z.string().min(8, "Password must be at least 8 characters."),
+  groupName: z.string().trim().default(""),
+  role: z.enum(["ADMIN", "EMPLOYEE"]).default("EMPLOYEE"),
+});
+
+export async function GET() {
+  const { res } = await requireAdmin();
+  if (res) return res;
+  const users = await db.user.findMany({ orderBy: [{ role: "asc" }, { name: "asc" }] });
+  return json({ users: users.map(safeUser) });
+}
+
+export async function POST(req: Request) {
+  const { res } = await requireAdmin();
+  if (res) return res;
+  const parsed = Create.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "Invalid request.");
+  const d = parsed.data;
+  if (await db.user.findUnique({ where: { email: d.email } })) return fail("That email is already used.");
+  const user = await db.user.create({
+    data: {
+      name: d.name,
+      email: d.email,
+      role: d.role,
+      groupName: d.groupName,
+      passwordHash: await bcrypt.hash(d.password, 10),
+    },
+  });
+  return json({ user: safeUser(user) }, 201);
+}

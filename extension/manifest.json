@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "WorkPing – WhatsApp Report Sender",
+  "short_name": "WorkPing",
+  "version": "1.1.0",
+  "description": "Sends your WorkPing task reports to your WhatsApp group through your own WhatsApp Web, and reminds you at report times.",
+  "icons": { "16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
+  "action": { "default_title": "WorkPing", "default_popup": "popup.html" },
+  "options_page": "options.html",
+  "background": { "service_worker": "background.js" },
+  "permissions": ["alarms", "notifications", "storage", "tabs", "scripting", "offscreen"],
+  "host_permissions": ["https://web.whatsapp.com/*", "http://localhost:3000/*", "https://*.vercel.app/*"],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "content_scripts": [
+    {
+      "matches": ["https://web.whatsapp.com/*"],
+      "js": ["whatsapp.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["http://localhost:3000/*", "https://*.vercel.app/*"],
+      "js": ["bridge.js"],
+      "run_at": "document_start"
+    }
+  ]
+}

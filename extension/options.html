@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>WorkPing settings</title>
+  <link rel="stylesheet" href="ui.css" />
+</head>
+<body>
+  <header class="hero">
+    <div class="inner">
+      <h1><span class="logo">W</span> WorkPing settings</h1>
+      <p>Report reminders and WhatsApp sending for this computer.</p>
+    </div>
+  </header>
+
+  <main class="wrap overlap">
+    <section class="box">
+      <h2><span class="num">1</span> Your WorkPing web address</h2>
+      <p class="muted">Ask your admin for this. While testing on this computer it is <code>http://localhost:3000</code>.</p>
+      <input id="appUrl" type="url" placeholder="https://workping.yourcompany.com" />
+    </section>
+
+    <section class="box">
+      <h2><span class="num">2</span> Report reminders</h2>
+      <p class="muted">Report times come from your admin: <b id="times">loading…</b>.
+        At each time WorkPing plays an alarm, shows a notification and pops the report window up – even if you're on another tab.
+        If you ignore it, it warns you again until the report is sent.</p>
+
+      <div class="grid2" style="margin-bottom:10px">
+        <div class="field">
+          <label for="warnCount">Number of warnings</label>
+          <select id="warnCount">
+            <option value="3">3 warnings</option>
+            <option value="4">4 warnings</option>
+            <option value="5">5 warnings</option>
+            <option value="6">6 warnings</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="warnGapMin">Time between warnings</label>
+          <select id="warnGapMin">
+            <option value="5">5 minutes</option>
+            <option value="10">10 minutes</option>
+            <option value="15">15 minutes</option>
+            <option value="20">20 minutes</option>
+          </select>
+        </div>
+      </div>
+
+      <label class="switch"><span><b>Alarm sound</b><small>Gets louder with each warning</small></span><input id="sound" type="checkbox" /></label>
+
+      <p class="muted" style="margin-top:8px">Work days</p>
+      <div id="days" class="days"></div>
+
+      <div class="actions">
+        <button id="test1">🔔 Test reminder</button>
+        <button id="test2">⚠️ Test 2nd warning</button>
+        <button id="test3">🚨 Test final warning</button>
+      </div>
+    </section>
+
+    <section class="box">
+      <h2><span class="num">3</span> WhatsApp Web</h2>
+      <p class="muted" style="margin-bottom:6px">Status: <span id="waState" class="pill idle">checking…</span></p>
+      <ol class="steps">
+        <li>Open <a href="https://web.whatsapp.com" target="_blank">web.whatsapp.com</a> in Chrome.</li>
+        <li>On your phone: WhatsApp → Settings → Linked devices → Link a device.</li>
+        <li>Scan the QR code and keep it logged in.</li>
+      </ol>
+    </section>
+
+    <div class="actions">
+      <button id="save" class="primary">Save settings</button>
+      <span id="msg" class="saved"></span>
+    </div>
+  </main>
+  <script src="options.js"></script>
+</body>
+</html>

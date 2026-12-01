@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <link rel="stylesheet" href="ui.css" />
+  <style>
+    body { width: 300px; }
+    .hero { padding: 14px 14px 34px; }
+    .hero h1 { font-size: 16px; }
+    .wrap { padding: 0 12px 12px; }
+    .overlap { margin-top: -22px; }
+    .slot { display: flex; align-items: center; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--line); }
+    .slot:first-child { border-top: 0; }
+    .slot b { display: block; font-size: 13px; }
+    .slot small { color: var(--muted); }
+    .stack { display: flex; flex-direction: column; gap: 6px; }
+  </style>
+</head>
+<body>
+  <header class="hero"><div class="inner"><h1><span class="logo">W</span> WorkPing</h1></div></header>
+  <main class="wrap overlap">
+    <section class="box" style="padding:10px 14px">
+      <div id="slots"><p class="muted">Loading…</p></div>
+    </section>
+    <section class="box" style="padding:10px 14px">
+      <div class="row" style="justify-content:space-between"><span>WhatsApp Web</span><span id="waState" class="pill idle">checking…</span></div>
+    </section>
+    <div class="stack">
+      <button id="open" class="primary">✍️ Write a report</button>
+      <button id="wa">Open WhatsApp Web</button>
+      <button id="opts">Settings</button>
+    </div>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>

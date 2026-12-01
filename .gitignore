@@ -1,0 +1,28 @@
+# ---- Secrets: NEVER commit these ----
+.env
+.env.*
+!.env.example
+ADMIN-LOGINS.txt
+*.pem
+
+# ---- Local database (real reports) ----
+*.db
+*.db-journal
+
+# ---- Generated / installed files ----
+node_modules/
+.next/
+.next-online/
+out/
+build/
+*.tsbuildinfo
+next-env.d.ts
+web/prisma/schema.postgres.prisma
+.vercel/
+
+# ---- Tool / OS / editor files ----
+.claude/
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*

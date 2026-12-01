@@ -1,0 +1,58 @@
+// WorkPing database schema.
+// Local development uses SQLite (a single file, no setup).
+// Online (Vercel + Supabase) uses Postgres: scripts/db-schema.mjs makes schema.postgres.prisma from this file.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         String   @default("EMPLOYEE") // "ADMIN" or "EMPLOYEE"
+  groupName    String   @default("")         // exact WhatsApp group name this person reports to
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  reports      Report[]
+}
+
+model Report {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  slot         String    // "START" | "MID" | "END"
+  day          String    // YYYY-MM-DD in the company time zone
+  rawText      String
+  polishedText String
+  finalMessage String    @default("")
+  groupName    String
+  status       String    @default("PENDING") // "PENDING" | "SENT" | "FAILED"
+  error        String    @default("")
+  createdAt    DateTime  @default(now())
+  sentAt       DateTime?
+
+  @@index([day])
+  @@index([userId, day])
+}
+
+model Settings {
+  id          Int     @id @default(1)
+  companyName String  @default("Our Company")
+  timezone    String  @default("Asia/Karachi")
+  startTime   String  @default("09:30") // HH:MM, 24h
+  midTime     String  @default("13:30")
+  endTime     String  @default("17:30")
+  // Report windows: a report can only be written/sent while its window is open.
+  // Morning: startTime → midOpen, Mid-day: midOpen → endOpen, End of day: endOpen → dayClose.
+  midOpen     String  @default("13:00")
+  endOpen     String  @default("16:00")
+  dayClose    String  @default("23:00")
+  autoSend    Boolean @default(true)    // false = text is typed into WhatsApp, employee presses Enter
+}
