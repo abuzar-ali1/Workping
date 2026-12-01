@@ -127,20 +127,23 @@ npm run go-online
 This creates the tables in Supabase and copies your settings, admins, employees (with their passwords) and all report history. It's safe to run again; nothing is copied twice.
 
 ### Step 3 – Put the code on GitHub (private)
-1. On https://github.com click **New repository**. Name: `workping`. Choose **Private**. Don't add a README.
-2. In PowerShell:
-   ```powershell
-   cd "$HOME\Desktop\WorkPing\web"
-   git add -A
-   git commit -m "WorkPing"
-   git remote add origin https://github.com/YOUR-NAME/workping.git
-   git push -u origin master
-   ```
-   Your `.env`, database file and `ADMIN-LOGINS.txt` are **not** uploaded (they're in `.gitignore`).
+The whole `WorkPing` folder is one git repository (website + extension + this guide), connected to
+https://github.com/abuzar-ali1/Workping. Keep that repository **Private** (GitHub → repository → Settings → General → Danger Zone → Change visibility).
+
+To upload changes:
+```powershell
+cd "$HOME\Desktop\WorkPing"
+git add -A
+git commit -m "Describe what you changed"
+git push
+```
+Your `.env`, `ADMIN-LOGINS.txt`, the local database and `node_modules` are **never** uploaded (they're blocked in `.gitignore`).
+Always upload with `git push`. Never drag files onto the GitHub website, because that ignores `.gitignore` and would upload your passwords.
 
 ### Step 4 – Put the website online (Vercel)
-1. Go to https://vercel.com → sign in **with GitHub** → **Add New… → Project** → import `workping`.
-2. Before clicking Deploy, open **Environment Variables** and add:
+1. Go to https://vercel.com → sign in **with GitHub** → **Add New… → Project** → import `Workping`.
+2. Set **Root Directory** to `web` (click **Edit** next to it). Vercel then builds only the website; the extension folder is just kept on GitHub.
+3. Before clicking Deploy, open **Environment Variables** and add:
 
    | Name | Value |
    |---|---|
@@ -153,8 +156,8 @@ This creates the tables in Supabase and copies your settings, admins, employees 
    ```powershell
    node -e "console.log(require('crypto').randomBytes(36).toString('base64url'))"
    ```
-3. Click **Deploy**. After a minute or two you get an address like `https://workping-abc.vercel.app`.
-4. **Important for speed:** Vercel → your project → **Settings → Functions → Function Region**: pick the **same region as your Supabase project**. Yours is in **Tokyo**, so choose *Tokyo, Japan (hnd1)*. Then redeploy (Deployments → ⋯ → Redeploy). Every click waits on the database, so a server far from it makes the whole app slow.
+4. Click **Deploy**. After a minute or two you get an address like `https://workping-abc.vercel.app`.
+5. **Important for speed:** Vercel → your project → **Settings → Functions → Function Region**: pick the **same region as your Supabase project**. Yours is in **Tokyo**, so choose *Tokyo, Japan (hnd1)*. Then redeploy (Deployments → ⋯ → Redeploy). Every click waits on the database, so a server far from it makes the whole app slow.
 
 ### Step 5 – Check it yourself
 1. Open `https://<your-address>/login` and log in with your admin account. Check **Admin → Settings** (company name, times).
@@ -167,7 +170,7 @@ This creates the tables in Supabase and copies your settings, admins, employees 
 3. They open the `/setup` link and follow it (about 5 minutes).
 
 ### Updating later
-- **Changed the website code?** `git add -A`, `git commit -m "..."`, `git push`. Vercel updates the site by itself in about a minute.
+- **Changed the website code?** In the `WorkPing` folder: `git add -A`, `git commit -m "..."`, `git push`. Vercel updates the site by itself in about a minute.
 - **Changed the extension?** Raise `"version"` in `extension/manifest.json`, then run:
   ```powershell
   cd "$HOME\Desktop\WorkPing\web"
