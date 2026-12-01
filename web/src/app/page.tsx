@@ -366,7 +366,7 @@ function ReportPage() {
             ) : (
             <div className="p-5">
               {!user.groupName && (
-                <p className="mb-4 animate-fade-up rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">No WhatsApp group is set for you yet. Ask your admin to set it.</p>
+                <p className="mb-4 animate-fade-up rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">The team WhatsApp group is not set yet. Ask your admin to set it.</p>
               )}
               {sentToday(current.id) && step === "write" && (
                 <p className="mb-4 animate-fade-up rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">✓ You already sent this report today. You can send an update if you want.</p>

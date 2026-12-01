@@ -26,11 +26,13 @@ export async function GET() {
 export async function POST(req: Request) {
   const { user, res } = await requireUser();
   if (res) return res;
-  if (!user.groupName) return fail("No WhatsApp group is set for you yet. Ask your admin to set it.");
   const parsed = Body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "Invalid request.");
 
   const s = await getSettings();
+  // Everyone reports to the one team group the admin set; employees can't choose or change it.
+  const groupName = s.groupName;
+  if (!groupName) return fail("The team WhatsApp group is not set yet. Ask your admin to set it.");
   const { day, minutes } = nowInZone(s.timezone);
   // Only the report whose time window is open right now can be sent.
   if (openSlot(s, minutes) !== parsed.data.slot) return fail(closedMessage(parsed.data.slot, s, minutes), 409);
@@ -49,9 +51,9 @@ export async function POST(req: Request) {
       rawText: parsed.data.rawText,
       polishedText: parsed.data.polishedText,
       finalMessage,
-      groupName: user.groupName,
+      groupName,
     },
   });
 
-  return json({ id: report.id, message: finalMessage, groupName: user.groupName, autoSend: s.autoSend });
+  return json({ id: report.id, message: finalMessage, groupName, autoSend: s.autoSend });
 }

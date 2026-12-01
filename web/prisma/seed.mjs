@@ -3,7 +3,7 @@
 //
 // Admins come from SEED_ADMINS in .env, in the form:
 //   SEED_ADMINS="Full Name|email@company.com|password;Second Name|second@company.com|password"
-// Existing accounts are left as they are (passwords are not reset).
+// Existing accounts are left exactly as they are (password and role are not changed).
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
 
@@ -28,8 +28,7 @@ await db.settings.upsert({ where: { id: 1 }, update: {}, create: { id: 1 } });
 for (const a of admins) {
   const existing = await db.user.findUnique({ where: { email: a.email } });
   if (existing) {
-    if (existing.role !== "ADMIN") await db.user.update({ where: { id: existing.id }, data: { role: "ADMIN" } });
-    console.log(`Admin ${a.email} already exists - kept.`);
+    console.log(`${a.email} already exists - left as it is.`);
     continue;
   }
   await db.user.create({

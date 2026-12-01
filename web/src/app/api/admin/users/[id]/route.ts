@@ -6,7 +6,6 @@ import { fail, json, requireAdmin } from "@/lib/api";
 
 const Update = z.object({
   name: z.string().trim().min(1).optional(),
-  groupName: z.string().trim().optional(),
   role: z.enum(["ADMIN", "EMPLOYEE"]).optional(),
   active: z.boolean().optional(),
   password: z.string().min(8, "Password must be at least 8 characters.").optional(),

@@ -8,10 +8,10 @@ import { AnimatedNumber, HeroBg, PageSkeleton, Skeleton, Spinner } from "@/compo
 
 type User = { id: string; name: string; email: string; role: string; groupName: string; active: boolean };
 type R = { status: string; finalMessage: string; sentAt: string | null; error: string } | null;
-type Row = { id: string; name: string; groupName: string; START: R; MID: R; END: R };
+type Row = { id: string; name: string; START: R; MID: R; END: R };
 type Settings = {
   companyName: string; timezone: string; startTime: string; midTime: string; endTime: string;
-  midOpen: string; endOpen: string; dayClose: string; autoSend: boolean;
+  midOpen: string; endOpen: string; dayClose: string; groupName: string; autoSend: boolean;
 };
 type Tab = "board" | "history" | "people" | "settings";
 
@@ -113,6 +113,7 @@ function Board() {
   const [err, setErr] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [group, setGroup] = useState("");
 
   const load = useCallback(async (d?: string) => {
     setLoading(true);
@@ -123,6 +124,7 @@ function Board() {
     setErr("");
     setDay(data.day);
     setRows(data.rows);
+    setGroup(data.groupName || "");
   }, []);
   useEffect(() => { load(); }, [load]);
 
@@ -170,7 +172,10 @@ function Board() {
 
       <section className="card overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
-          <h2 className="text-lg font-bold">Reports</h2>
+          <div>
+            <h2 className="text-lg font-bold">Reports</h2>
+            <p className="text-xs text-slate-500">💬 All reports go to <b className="text-slate-700">{group || "no group set – add it in Settings"}</b></p>
+          </div>
           <div className="flex items-center gap-2">
             <input type="date" className="input w-auto py-2" value={day} onChange={(e) => { setDay(e.target.value); setOpen(null); load(e.target.value); }} />
             <button className="btn-secondary py-2" onClick={() => load(day)} disabled={loading}>
@@ -203,7 +208,6 @@ function Board() {
               <thead>
                 <tr className="bg-slate-50/80 text-left text-xs uppercase tracking-wider text-slate-500">
                   <th className="px-5 py-2.5">Employee</th>
-                  <th className="px-3 py-2.5">Group</th>
                   <th className="px-3 py-2.5">🌅 Morning</th>
                   <th className="px-3 py-2.5">☀️ Mid-day</th>
                   <th className="px-3 py-2.5">🌙 End</th>
@@ -218,7 +222,6 @@ function Board() {
                         {row.name}
                       </span>
                     </td>
-                    <td className="px-3 py-3 text-slate-600">{row.groupName || "—"}</td>
                     <td className="px-3 py-3">{cell(row.START, `${row.id}-START`)}</td>
                     <td className="px-3 py-3">{cell(row.MID, `${row.id}-MID`)}</td>
                     <td className="px-3 py-3">{cell(row.END, `${row.id}-END`)}</td>
@@ -245,10 +248,8 @@ function Board() {
 
 function People({ meId }: { meId: string }) {
   const [users, setUsers] = useState<User[] | null>(null);
-  const [form, setForm] = useState({ name: "", email: "", password: "", groupName: "", role: "EMPLOYEE" });
+  const [form, setForm] = useState({ name: "", email: "", password: "", role: "EMPLOYEE" });
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
-  const [editing, setEditing] = useState<string | null>(null);
-  const [editGroup, setEditGroup] = useState("");
   const [invite, setInvite] = useState("");
   const [inviteCopied, setInviteCopied] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -284,7 +285,7 @@ function People({ meId }: { meId: string }) {
       ].join("\n")
     );
     setInviteCopied(false);
-    setForm({ name: "", email: "", password: "", groupName: "", role: "EMPLOYEE" });
+    setForm({ name: "", email: "", password: "", role: "EMPLOYEE" });
     setMsg({ text: `Added ${data.user.name}. Send them the invite message.`, ok: true });
     load();
   }
@@ -350,19 +351,10 @@ function People({ meId }: { meId: string }) {
                       {!u.active && <span className="ml-1 rounded bg-slate-200 px-1.5 py-0.5 text-[10px]">DISABLED</span>}
                     </p>
                     <p className="truncate text-xs text-slate-500">{u.email}</p>
-                    {editing === u.id ? (
-                      <div className="mt-2 flex animate-fade-in gap-2">
-                        <input className="input py-1.5" value={editGroup} onChange={(e) => setEditGroup(e.target.value)} placeholder="Exact WhatsApp group name" autoFocus />
-                        <button className="btn-primary py-1.5" onClick={() => { patch(u.id, { groupName: editGroup }); setEditing(null); }}>Save</button>
-                        <button className="btn-secondary py-1.5" onClick={() => setEditing(null)}>✕</button>
-                      </div>
-                    ) : (
-                      <p className="mt-1 text-sm text-slate-600">💬 <b>{u.groupName || "no group set"}</b></p>
-                    )}
+                    <p className="mt-1 text-xs font-medium text-slate-500">{u.role === "ADMIN" ? "Can see and manage everything" : "Sees only their own reports"}</p>
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
-                  <button className="btn-secondary px-3 py-1.5 text-xs" disabled={busyId === u.id} onClick={() => { setEditing(u.id); setEditGroup(u.groupName); }}>Edit group</button>
                   <button className="btn-secondary px-3 py-1.5 text-xs" disabled={busyId === u.id} onClick={() => resetPassword(u)}>Reset password</button>
                   {u.id !== meId && (
                     <>
@@ -386,14 +378,12 @@ function People({ meId }: { meId: string }) {
           <input type="email" className="input mb-3" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required />
           <label className="label">Password</label>
           <input className="input mb-3" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} minLength={8} required />
-          <label className="label">WhatsApp group name</label>
-          <input className="input mb-1" value={form.groupName} onChange={(e) => setForm({ ...form, groupName: e.target.value })} placeholder="e.g. Office Attendance" />
-          <p className="mb-3 text-xs text-slate-500">Must match the group name in WhatsApp exactly.</p>
           <label className="label">Role</label>
-          <select className="input mb-4" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
+          <select className="input mb-1" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
             <option value="EMPLOYEE">Employee</option>
             <option value="ADMIN">Admin</option>
           </select>
+          <p className="mb-4 text-xs text-slate-500">Employees see only their own reports. Admins can see everyone and change everything.</p>
           <button className="btn-primary w-full">{adding ? <><Spinner /> Adding…</> : "Add employee"}</button>
         </fieldset>
         {invite && (
@@ -459,6 +449,11 @@ function SettingsForm() {
             <label className="label">Time zone</label>
             <input className="input" value={s.timezone} onChange={(e) => setS({ ...s, timezone: e.target.value })} placeholder="Asia/Karachi" />
           </div>
+        </div>
+        <div className="mt-3">
+          <label className="label">Team WhatsApp group</label>
+          <input className="input" value={s.groupName} onChange={(e) => setS({ ...s, groupName: e.target.value })} placeholder="e.g. Office Attendance" required />
+          <p className="mt-1 text-xs text-slate-500">Every employee&apos;s report goes to this one group. Type the name exactly as it is in WhatsApp. Employees can&apos;t change it.</p>
         </div>
         <h3 className="mb-1 mt-5 text-sm font-bold text-slate-800">Report windows</h3>
         <p className="mb-3 text-xs text-slate-500">Each report can only be written and sent inside its own window. Outside it, the report is locked.</p>

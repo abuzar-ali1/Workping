@@ -17,7 +17,7 @@ model User {
   email        String   @unique
   passwordHash String
   role         String   @default("EMPLOYEE") // "ADMIN" or "EMPLOYEE"
-  groupName    String   @default("")         // exact WhatsApp group name this person reports to
+  groupName    String   @default("")         // old per-person group, no longer used (see Settings.groupName)
   active       Boolean  @default(true)
   createdAt    DateTime @default(now())
   reports      Report[]
@@ -54,5 +54,6 @@ model Settings {
   midOpen     String  @default("13:00")
   endOpen     String  @default("16:00")
   dayClose    String  @default("23:00")
+  groupName   String  @default("")      // the ONE WhatsApp group every report goes to – only the admin can change it
   autoSend    Boolean @default(true)    // false = text is typed into WhatsApp, employee presses Enter
 }

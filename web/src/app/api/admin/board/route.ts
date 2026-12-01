@@ -25,12 +25,11 @@ export async function GET(req: Request) {
     return {
       id: u.id,
       name: u.name,
-      groupName: u.groupName,
       START: pick("START"),
       MID: pick("MID"),
       END: pick("END"),
     };
   });
 
-  return json({ day, rows });
+  return json({ day, rows, groupName: s.groupName });
 }

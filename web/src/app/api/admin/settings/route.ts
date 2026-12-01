@@ -14,6 +14,7 @@ const Update = z.object({
   midOpen: hhmm,
   endOpen: hhmm,
   dayClose: hhmm,
+  groupName: z.string().trim().min(1, "Enter the team WhatsApp group name.").max(100),
   autoSend: z.boolean(),
 });
 
