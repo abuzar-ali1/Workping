@@ -26,6 +26,13 @@ input[type="url"]:focus, select:focus { outline: none; border-color: var(--brand
 .days input { display: none; }
 .days span { display: inline-block; padding: 6px 11px; border-radius: 999px; border: 1px solid var(--line); font-weight: 600; font-size: 13px; color: var(--muted); }
 .days input:checked + span { background: var(--brand); border-color: var(--brand); color: #fff; }
+.styles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 6px; }
+.styles label { cursor: pointer; }
+.styles input { display: none; }
+.styles span { display: block; padding: 9px 10px; border-radius: 12px; border: 1px solid var(--line); text-align: center; transition: border-color .15s, background .15s; }
+.styles b { display: block; font-size: 13px; }
+.styles small { color: var(--muted); font-size: 11px; }
+.styles input:checked + span { border-color: var(--brand); background: #eef8f4; box-shadow: 0 0 0 2px var(--brand) inset; }
 .switch { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
 .switch:first-of-type { border-top: 0; }
 .switch b { display: block; font-size: 14px; }

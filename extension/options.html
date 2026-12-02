@@ -47,7 +47,14 @@
         </div>
       </div>
 
-      <label class="switch"><span><b>Alarm sound</b><small>Gets louder with each warning</small></span><input id="sound" type="checkbox" /></label>
+      <label class="switch"><span><b>Alarm sound</b><small>Plays at each reminder and warning</small></span><input id="sound" type="checkbox" /></label>
+
+      <p class="muted" style="margin-top:10px">Alarm style <small>(click one to hear it)</small></p>
+      <div id="styles" class="styles">
+        <label><input type="radio" name="alarmStyle" value="soft" /><span><b>🌙 Soft</b><small>Quiet, gentle bell</small></span></label>
+        <label><input type="radio" name="alarmStyle" value="normal" /><span><b>🔔 Normal</b><small>Clear, pleasant chime</small></span></label>
+        <label><input type="radio" name="alarmStyle" value="loud" /><span><b>🚨 Loud</b><small>Beeping, siren at the end</small></span></label>
+      </div>
 
       <p class="muted" style="margin-top:8px">Work days</p>
       <div id="days" class="days"></div>

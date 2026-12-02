@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "WorkPing – WhatsApp Report Sender",
   "short_name": "WorkPing",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Sends your WorkPing task reports to your WhatsApp group through your own WhatsApp Web, and reminds you at report times.",
   "icons": { "16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
   "action": { "default_title": "WorkPing", "default_popup": "popup.html" },

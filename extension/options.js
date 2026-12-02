@@ -1,4 +1,4 @@
-const DEFAULTS = { appUrl: "http://localhost:3000", openWindow: true, workDays: [1, 2, 3, 4, 5, 6], sound: true, warnCount: 3, warnGapMin: 10 };
+const DEFAULTS = { appUrl: "http://localhost:3000", openWindow: true, workDays: [1, 2, 3, 4, 5, 6], sound: true, alarmStyle: "normal", warnCount: 3, warnGapMin: 10 };
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const BUILT_IN = [/^http:\/\/localhost:3000$/, /^https:\/\/[^/]+\.vercel\.app$/];
 
@@ -13,6 +13,7 @@ async function load() {
   const c = await chrome.storage.sync.get(DEFAULTS);
   $("appUrl").value = c.appUrl;
   $("sound").checked = c.sound;
+  setStyle(c.alarmStyle);
   $("warnCount").value = String(Math.max(3, c.warnCount));
   $("warnGapMin").value = String(c.warnGapMin);
   $("days").innerHTML = DAY_NAMES.map(
@@ -63,6 +64,7 @@ $("save").addEventListener("click", async () => {
   await chrome.storage.sync.set({
     appUrl: origin,
     sound: $("sound").checked,
+    alarmStyle: getStyle(),
     warnCount: Number($("warnCount").value),
     warnGapMin: Number($("warnGapMin").value),
     workDays,
@@ -74,11 +76,23 @@ $("save").addEventListener("click", async () => {
 
 const test = (n) => async () => {
   // Save the sound and warning choices first so the test uses them.
-  await chrome.storage.sync.set({ sound: $("sound").checked, warnCount: Number($("warnCount").value) });
+  await chrome.storage.sync.set({ sound: $("sound").checked, alarmStyle: getStyle(), warnCount: Number($("warnCount").value) });
   chrome.runtime.sendMessage({ type: "TEST_REMINDER", slot: "START", n: n === "final" ? Number($("warnCount").value) : n });
 };
 $("test1").addEventListener("click", test(1));
 $("test2").addEventListener("click", test(2));
 $("test3").addEventListener("click", test("final"));
+
+// Alarm style buttons: Soft / Normal / Loud. Picking one plays a short preview.
+function getStyle() {
+  return document.querySelector("#styles input:checked")?.value || "normal";
+}
+function setStyle(v) {
+  const el = document.querySelector(`#styles input[value="${v}"]`) || document.querySelector("#styles input[value=\"normal\"]");
+  el.checked = true;
+}
+document.querySelectorAll("#styles input").forEach((el) =>
+  el.addEventListener("change", () => chrome.runtime.sendMessage({ type: "PREVIEW_SOUND", style: el.value }))
+);
 
 load();

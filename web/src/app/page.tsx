@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Header from "@/components/Header";
 import { AnimatedNumber, Dots, HeroBg, PageSkeleton, Skeleton, Spinner, SuccessCheck } from "@/components/ui";
 import { checkWhatsApp, pingExtension, reportDone, sendViaExtension, syncScheduled } from "@/lib/extension";
-import { playAlarm, unlockAudio, useWebReminders, WARN_COUNT } from "@/lib/alarm";
+import { ALARM_STYLES, getAlarmStyle, playAlarm, setAlarmStyle, unlockAudio, useWebReminders, WARN_COUNT, type AlarmStyle } from "@/lib/alarm";
 import { nowInZone, openSlot, REMIND_KEY, slotWindows, to12h, toMinutes, type ScheduleTimes } from "@/lib/time";
 
 type Slot = "START" | "MID" | "END";
@@ -66,6 +66,14 @@ function ReportPage() {
   const params = useSearchParams();
   const paramSlot = params.get("slot");
   const warnParam = Number(params.get("warn") || 0);
+  const soundParam = params.get("sound");
+  const [alarmStyle, setAlarmStyleState] = useState<AlarmStyle>("normal");
+  useEffect(() => setAlarmStyleState(getAlarmStyle()), []);
+  const pickAlarmStyle = (v: AlarmStyle) => {
+    setAlarmStyle(v);
+    setAlarmStyleState(v);
+    playAlarm(1, v);
+  };
   const warnOf = Number(params.get("of") || WARN_COUNT);
 
   const [user, setUser] = useState<User | null>(null);
@@ -144,8 +152,10 @@ function ReportPage() {
 
   // Warning opened by the extension: play a matching sound in this window too (it is focused now).
   useEffect(() => {
-    if (warnParam > 1) playAlarm(Math.min(warnParam, 3));
-  }, [warnParam]);
+    // Use the alarm style picked in the extension (it is passed in the address).
+    const style = soundParam === "soft" || soundParam === "loud" || soundParam === "normal" ? soundParam : undefined;
+    if (warnParam > 1) playAlarm(Math.min(warnParam, 3), style);
+  }, [warnParam, soundParam]);
 
   const sentToday = useCallback((s: Slot) => reports.some((r) => r.slot === s && r.status === "SENT"), [reports]);
   const scheduledOf = useCallback((s: Slot) => reports.find((r) => r.slot === s && r.status === "SCHEDULED"), [reports]);
@@ -653,13 +663,27 @@ function ReportPage() {
                   )}
                   {notifPerm === "denied" && <p className="mt-2 text-xs text-red-600">Notifications are blocked for this site. Allow them in Chrome&apos;s site settings.</p>}
                   {notifPerm === "granted" && <p className="mt-2 text-xs font-medium text-emerald-700">✓ Desktop alerts are on</p>}
+                  <p className="mt-4 mb-1.5 text-xs font-semibold text-slate-500">Alarm style <span className="font-normal">(click to hear it)</span></p>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {ALARM_STYLES.map((o) => (
+                      <button
+                        key={o.value}
+                        onClick={() => pickAlarmStyle(o.value)}
+                        aria-pressed={alarmStyle === o.value}
+                        className={`rounded-xl border px-1.5 py-2 text-center transition-all ${alarmStyle === o.value ? "border-emerald-500 bg-emerald-50 ring-2 ring-emerald-500/40" : "border-slate-200 hover:border-slate-300"}`}
+                      >
+                        <span className="block text-xs font-bold text-slate-800">{o.label}</span>
+                        <span className="block text-[10px] text-slate-500">{o.hint}</span>
+                      </button>
+                    ))}
+                  </div>
                 </>
               ) : (
                 <p className="text-sm text-slate-600">
-                  <span className="font-semibold text-emerald-700">✓ Alarms are on.</span> At {to12h(sched.startTime)}, {to12h(sched.midTime)} and {to12h(sched.endTime)} you&apos;ll get an alarm and a popup, even on another tab – with {WARN_COUNT} warnings until you send.
+                  <span className="font-semibold text-emerald-700">✓ Alarms are on.</span> At {to12h(sched.startTime)}, {to12h(sched.midTime)} and {to12h(sched.endTime)} you&apos;ll get an alarm and a popup, even on another tab – with {WARN_COUNT} warnings until you send. Choose a <b>soft</b>, <b>normal</b> or <b>loud</b> alarm in the extension settings.
                 </p>
               )}
-              <button className="btn-secondary group mt-3 w-full text-xs" onClick={() => playAlarm(1)}>
+              <button className="btn-secondary group mt-3 w-full text-xs" onClick={() => playAlarm(1, alarmStyle)}>
                 <span className="transition-transform group-hover:scale-125">🔊</span> Test alarm sound
               </button>
             </div>

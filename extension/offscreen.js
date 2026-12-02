@@ -1,8 +1,11 @@
 // Hidden page that plays the reminder alarm (service workers cannot play sound).
-// The sound is generated, so no audio file is needed. Higher warning level = louder and longer.
+// The sound is generated, so no audio file is needed.
+// Three styles, chosen in the extension settings:
+//   soft   – quiet, gentle bell notes (same calm sound for every warning, a bit longer at the end)
+//   normal – a clear, pleasant chime that repeats a little more with each warning
+//   loud   – chime, then alarm-clock beeping, then a siren for the final warning
 
 let ctx = null;
-let stopAt = 0;
 let nodes = [];
 
 function stop() {
@@ -10,9 +13,9 @@ function stop() {
     try { n.stop(); } catch { /* already stopped */ }
   }
   nodes = [];
-  stopAt = 0;
 }
 
+// A flat beep (used by the loud style).
 function beep(start, freq, dur, vol, type = "square") {
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
@@ -25,6 +28,21 @@ function beep(start, freq, dur, vol, type = "square") {
   osc.connect(gain).connect(ctx.destination);
   osc.start(start);
   osc.stop(start + dur + 0.01);
+  nodes.push(osc);
+}
+
+// A bell-like note that fades out naturally (used by the soft and normal styles).
+function bell(start, freq, dur, vol, type = "sine") {
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, start);
+  gain.gain.setValueAtTime(0.0001, start);
+  gain.gain.exponentialRampToValueAtTime(vol, start + 0.03);
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+  osc.connect(gain).connect(ctx.destination);
+  osc.start(start);
+  osc.stop(start + dur + 0.02);
   nodes.push(osc);
 }
 
@@ -47,14 +65,32 @@ function siren(start, seconds, vol) {
   nodes.push(osc);
 }
 
-async function play(level, final) {
-  stop();
-  ctx = ctx || new AudioContext();
-  if (ctx.state === "suspended") await ctx.resume();
-  const t0 = ctx.currentTime + 0.05;
+function soft(t0, level, final) {
+  // C5 – E5 – G5, quiet and slow. Played 2 times, 3 times for later warnings, 4 for the final one.
+  const times = final ? 4 : level >= 2 ? 3 : 2;
+  for (let i = 0; i < times; i++) {
+    const t = t0 + i * 1.6;
+    bell(t, 523, 1.2, 0.09);
+    bell(t + 0.28, 659, 1.2, 0.09);
+    bell(t + 0.56, 784, 1.4, 0.09);
+  }
+}
 
+function normal(t0, level, final) {
+  // Ding-dong chime, clear but not harsh. 3 times, 4 for later warnings, then a longer pattern for the final one.
+  const times = final ? 6 : level >= 2 ? 4 : 3;
+  const vol = final ? 0.24 : 0.2;
+  for (let i = 0; i < times; i++) {
+    const t = t0 + i * 1.1;
+    bell(t, 784, 0.7, vol, "triangle");
+    bell(t + 0.32, 1047, 0.9, vol, "triangle");
+    if (final) bell(t + 0.64, 1319, 0.8, vol * 0.8, "triangle");
+  }
+}
+
+function loud(t0, level, final) {
   if (level <= 1) {
-    // Friendly two-tone chime, 3 times.
+    // Two-tone chime, 3 times.
     for (let i = 0; i < 3; i++) {
       beep(t0 + i * 0.9, 880, 0.22, 0.25, "sine");
       beep(t0 + i * 0.9 + 0.25, 1320, 0.32, 0.25, "sine");
@@ -69,8 +105,16 @@ async function play(level, final) {
   }
 }
 
+async function play(level, final, style) {
+  stop();
+  ctx = ctx || new AudioContext();
+  if (ctx.state === "suspended") await ctx.resume();
+  const t0 = ctx.currentTime + 0.05;
+  (style === "soft" ? soft : style === "loud" ? loud : normal)(t0, level, final);
+}
+
 chrome.runtime.onMessage.addListener((msg) => {
   if (msg?.target !== "offscreen") return;
-  if (msg.type === "PLAY") play(msg.level || 1, !!msg.final);
+  if (msg.type === "PLAY") play(msg.level || 1, !!msg.final, msg.style || "normal");
   if (msg.type === "STOP") stop();
 });

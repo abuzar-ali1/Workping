@@ -3,7 +3,7 @@
 // 2) Report reminders: at each report time it plays an alarm sound, shows a desktop notification
 //    and pops the report window up over whatever the employee is doing (any tab, any window).
 //    If the report is not sent, it warns again (default: 3 warnings, 10 minutes apart),
-//    each one louder than the last. It stops as soon as that report is sent (or scheduled).
+//    with the alarm style the employee picked (soft, normal or loud). It stops as soon as that report is sent (or scheduled).
 // 3) Scheduled reports: sends a report the employee scheduled at its time, through their own WhatsApp Web.
 
 const DEFAULTS = {
@@ -11,6 +11,7 @@ const DEFAULTS = {
   openWindow: true,
   workDays: [1, 2, 3, 4, 5, 6], // Mon–Sat
   sound: true,
+  alarmStyle: "normal", // soft | normal | loud
   warnCount: 3,
   warnGapMin: 10,
 };
@@ -333,7 +334,7 @@ async function sendScheduled(id) {
         priority: 2,
         silent: cfg.sound,
       });
-      if (cfg.sound) playSound(2, false);
+      if (cfg.sound) playSound(2, false, cfg.alarmStyle);
       await openReportWindow(r.slot, 0, cfg.warnCount, cfg); // the report page offers "Send it now"
     }
   } finally {
@@ -454,13 +455,13 @@ async function remind(slot, n, total, cfg) {
     buttons: [{ title: "✍️ Write report now" }, { title: `⏰ Snooze ${Math.min(5, cfg.warnGapMin)} min` }],
   });
 
-  if (cfg.sound) playSound(Math.min(n, 3), final);
+  if (cfg.sound) playSound(Math.min(n, 3), final, cfg.alarmStyle);
   await openReportWindow(slot, n, total, cfg); // always pop up the report window
   await flashChrome();
 }
 
 async function openReportWindow(slot, n, total, cfg) {
-  const url = n > 0 ? `${cfg.appUrl}/?slot=${slot}&warn=${n}&of=${total}` : `${cfg.appUrl}/?slot=${slot}`;
+  const url = n > 0 ? `${cfg.appUrl}/?slot=${slot}&warn=${n}&of=${total}&sound=${cfg.alarmStyle || "normal"}` : `${cfg.appUrl}/?slot=${slot}`;
   const { popupWinId } = await chrome.storage.session.get("popupWinId");
   if (popupWinId) {
     const win = await chrome.windows.get(popupWinId, { populate: true }).catch(() => null);
@@ -500,10 +501,10 @@ async function ensureOffscreen() {
   await creatingOffscreen;
 }
 
-async function playSound(level, final) {
+async function playSound(level, final, style) {
   try {
     await ensureOffscreen();
-    await chrome.runtime.sendMessage({ target: "offscreen", type: "PLAY", level, final });
+    await chrome.runtime.sendMessage({ target: "offscreen", type: "PLAY", level, final, style: style || "normal" });
   } catch {
     /* sound is best-effort */
   }
@@ -602,6 +603,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg?.type === "TEST_REMINDER") {
     getConfig().then((cfg) => remind(msg.slot || "START", msg.n || 1, cfg.warnCount, cfg));
   }
+  if (msg?.type === "PREVIEW_SOUND") playSound(1, false, msg.style);
   if (msg?.type === "RESCHEDULE") scheduleReminders();
   if (msg?.type === "WA_STATUS_FOR_POPUP") {
     waStatus().then(sendResponse);
