@@ -1,5 +1,5 @@
 // Admin: who sent which report on a given day.
-import { db, expireScheduled, getSettings } from "@/lib/db";
+import { db, getSettings, keepFrom, tidyReports } from "@/lib/db";
 import { json, requireAdmin } from "@/lib/api";
 import { nowInZone } from "@/lib/time";
 
@@ -7,9 +7,10 @@ export async function GET(req: Request) {
   const { res } = await requireAdmin();
   if (res) return res;
   const s = await getSettings();
-  await expireScheduled(s);
+  await tidyReports(s);
   const url = new URL(req.url);
-  const day = url.searchParams.get("day") || nowInZone(s.timezone).day;
+  const today = nowInZone(s.timezone).day;
+  const day = url.searchParams.get("day") || today;
 
   const [users, reports] = await Promise.all([
     db.user.findMany({ where: { active: true, role: "EMPLOYEE" }, orderBy: { name: "asc" } }),
@@ -32,5 +33,5 @@ export async function GET(req: Request) {
     };
   });
 
-  return json({ day, rows, groupName: s.groupName });
+  return json({ day, rows, groupName: s.groupName, oldest: keepFrom(today), today });
 }

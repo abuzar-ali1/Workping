@@ -155,6 +155,7 @@ export default function HistoryView({ userId }: { userId?: string }) {
           </button>
         </div>
       )}
+      {days.length > 0 && !next && <p className="pt-2 text-center text-xs text-slate-400">Reports are kept for the last 30 days. Older ones are deleted automatically.</p>}
     </div>
   );
 }

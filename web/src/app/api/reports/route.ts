@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { db, expireScheduled, getSettings } from "@/lib/db";
+import { db, tidyReports, getSettings } from "@/lib/db";
 import { fail, json, requireUser } from "@/lib/api";
 import { buildWhatsAppMessage, closedMessage, nowInZone, openSlot, slotWindows, SLOT_LABEL, to12h, toMinutes, zonedTime } from "@/lib/time";
 
@@ -16,7 +16,7 @@ export async function GET() {
   const { user, res } = await requireUser();
   if (res) return res;
   const s = await getSettings();
-  await expireScheduled(s);
+  await tidyReports(s);
   const { day } = nowInZone(s.timezone);
   const reports = await db.report.findMany({
     where: { userId: user.id, day },

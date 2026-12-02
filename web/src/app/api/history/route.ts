@@ -1,7 +1,7 @@
 // Report history grouped by day: each day has a Morning, Mid-day and End-of-day report.
 // Employees see only their own history. Admins can pass ?userId= to see anyone's.
 //   GET /api/history?userId=...&before=YYYY-MM-DD&days=14
-import { db, expireScheduled, getSettings } from "@/lib/db";
+import { db, getSettings, keepFrom, tidyReports } from "@/lib/db";
 import { fail, json, requireUser } from "@/lib/api";
 import { nowInZone } from "@/lib/time";
 
@@ -31,12 +31,13 @@ export async function GET(req: Request) {
   if (!person) return fail("Employee not found.", 404);
 
   const s = await getSettings();
-  await expireScheduled(s);
+  await tidyReports(s);
   const today = nowInZone(s.timezone).day;
   const before = url.searchParams.get("before");
   const end = before && DAY_RE.test(before) ? addDays(before, -1) : today; // newest day shown
   const count = Math.min(60, Math.max(1, Number(url.searchParams.get("days")) || 14));
-  const start = addDays(end, -(count - 1));
+  const oldest = keepFrom(today); // only the last 30 days are kept
+  const start = [addDays(end, -(count - 1)), oldest].sort().at(-1)!;
 
   const [reports, first] = await Promise.all([
     db.report.findMany({
@@ -47,7 +48,7 @@ export async function GET(req: Request) {
     db.report.findFirst({ where: { userId }, orderBy: { day: "asc" }, select: { day: true } }),
   ]);
   const joined = person.createdAt.toISOString().slice(0, 10);
-  const earliest = first && first.day < joined ? first.day : joined;
+  const earliest = [first && first.day < joined ? first.day : joined, oldest].sort().at(-1)!;
 
   const days = [];
   for (let day = end; day >= start && day >= earliest; day = addDays(day, -1)) {

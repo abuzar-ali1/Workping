@@ -90,6 +90,9 @@ If Chrome was closed at report time, the warnings start as soon as Chrome opens.
 
 Without the extension, the web page gives the same 3 warnings (sound + desktop notification + blinking tab title), but only while the WorkPing tab is open.
 
+### Only the last 30 days are kept
+Reports are kept for **30 days** (today and the 29 days before it). Older reports are **deleted permanently** by the app itself (it checks about once an hour while people use it), so the database stays small. History and the admin board only go back 30 days. To change the number, edit `KEEP_DAYS` in `web/src/lib/db.ts`.
+
 ### Scheduled reports (every employee)
 Write a report now and let it go out later, e.g. write the mid-day report at 11 AM and send it at 1:45 PM.
 

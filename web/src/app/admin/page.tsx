@@ -114,6 +114,7 @@ function Board() {
   const [open, setOpen] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [group, setGroup] = useState("");
+  const [range, setRange] = useState<{ oldest: string; today: string } | null>(null);
 
   const load = useCallback(async (d?: string) => {
     setLoading(true);
@@ -125,6 +126,7 @@ function Board() {
     setDay(data.day);
     setRows(data.rows);
     setGroup(data.groupName || "");
+    setRange({ oldest: data.oldest, today: data.today });
   }, []);
   useEffect(() => { load(); }, [load]);
 
@@ -177,7 +179,7 @@ function Board() {
             <p className="text-xs text-slate-500">💬 All reports go to <b className="text-slate-700">{group || "no group set – add it in Settings"}</b></p>
           </div>
           <div className="flex items-center gap-2">
-            <input type="date" className="input w-auto py-2" value={day} onChange={(e) => { setDay(e.target.value); setOpen(null); load(e.target.value); }} />
+            <input type="date" className="input w-auto py-2" min={range?.oldest} max={range?.today} title="Reports are kept for the last 30 days" value={day} onChange={(e) => { setDay(e.target.value); setOpen(null); load(e.target.value); }} />
             <button className="btn-secondary py-2" onClick={() => load(day)} disabled={loading}>
               <span className={loading ? "animate-spin" : ""}>↻</span> Refresh
             </button>
