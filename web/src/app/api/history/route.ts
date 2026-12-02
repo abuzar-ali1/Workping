@@ -1,7 +1,7 @@
 // Report history grouped by day: each day has a Morning, Mid-day and End-of-day report.
 // Employees see only their own history. Admins can pass ?userId= to see anyone's.
 //   GET /api/history?userId=...&before=YYYY-MM-DD&days=14
-import { db, getSettings } from "@/lib/db";
+import { db, expireScheduled, getSettings } from "@/lib/db";
 import { fail, json, requireUser } from "@/lib/api";
 import { nowInZone } from "@/lib/time";
 
@@ -31,6 +31,7 @@ export async function GET(req: Request) {
   if (!person) return fail("Employee not found.", 404);
 
   const s = await getSettings();
+  await expireScheduled(s);
   const today = nowInZone(s.timezone).day;
   const before = url.searchParams.get("before");
   const end = before && DAY_RE.test(before) ? addDays(before, -1) : today; // newest day shown
@@ -41,7 +42,7 @@ export async function GET(req: Request) {
     db.report.findMany({
       where: { userId, day: { gte: start, lte: end } },
       orderBy: { createdAt: "desc" },
-      select: { id: true, slot: true, day: true, status: true, rawText: true, polishedText: true, finalMessage: true, groupName: true, error: true, createdAt: true, sentAt: true },
+      select: { id: true, slot: true, day: true, status: true, rawText: true, polishedText: true, finalMessage: true, groupName: true, error: true, createdAt: true, sentAt: true, scheduledFor: true },
     }),
     db.report.findFirst({ where: { userId }, orderBy: { day: "asc" }, select: { day: true } }),
   ]);
@@ -56,7 +57,7 @@ export async function GET(req: Request) {
       SLOTS.map((slot) => {
         const list = mine.filter((r) => r.slot === slot);
         // Best one per slot: SENT beats FAILED beats PENDING. Also keep how many tries/updates there were.
-        const best = list.find((r) => r.status === "SENT") ?? list.find((r) => r.status === "FAILED") ?? list[0] ?? null;
+        const best = list.find((r) => r.status === "SENT") ?? list.find((r) => r.status === "SCHEDULED") ?? list.find((r) => r.status === "FAILED") ?? list[0] ?? null;
         return [slot, best ? { ...best, attempts: list.length } : null];
       })
     );

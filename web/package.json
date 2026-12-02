@@ -15,7 +15,8 @@
     "go-online": "node --env-file=.env --no-warnings scripts/go-online.mjs",
     "pack-extension": "node scripts/pack-extension.mjs",
     "set-db-password": "node scripts/set-db-password.mjs",
-    "try-online": "node --env-file=.env --no-warnings scripts/try-online.mjs"
+    "try-online": "node --env-file=.env --no-warnings scripts/try-online.mjs",
+    "update-online-db": "node --env-file=.env --no-warnings scripts/update-online-db.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

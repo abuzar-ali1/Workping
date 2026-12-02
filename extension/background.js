@@ -3,7 +3,8 @@
 // 2) Report reminders: at each report time it plays an alarm sound, shows a desktop notification
 //    and pops the report window up over whatever the employee is doing (any tab, any window).
 //    If the report is not sent, it warns again (default: 3 warnings, 10 minutes apart),
-//    each one louder than the last. It stops as soon as that report is sent.
+//    each one louder than the last. It stops as soon as that report is sent (or scheduled).
+// 3) Scheduled reports: sends a report the employee scheduled at its time, through their own WhatsApp Web.
 
 const DEFAULTS = {
   appUrl: "http://localhost:3000",
@@ -158,6 +159,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return sendReport(msg.payload, sender.tab);
       case "REPORT_DONE":
         return markDone(msg.payload);
+      case "SCHEDULE_SYNC":
+        return syncScheduled();
       default:
         return { ok: false, code: "FAILED", error: "Unknown request." };
     }
@@ -239,15 +242,102 @@ async function getState(day) {
 }
 const saveState = (rem) => chrome.storage.local.set({ rem });
 
-// Ask the WorkPing server whether this report was already sent today (works if the employee is logged in).
-async function sentOnServer(cfg, slot) {
+// Today's reports of the employee from the WorkPing server (works if they are logged in to WorkPing in this Chrome).
+async function serverReports(cfg) {
   try {
     const res = await fetch(`${cfg.appUrl}/api/reports`, { cache: "no-store", credentials: "include" });
-    if (!res.ok) return false;
-    const data = await res.json();
-    return (data.reports || []).some((r) => r.slot === slot && r.status === "SENT");
+    return res.ok ? await res.json() : null;
   } catch {
-    return false;
+    return null;
+  }
+}
+
+// "SENT", "SCHEDULED" (it will go out by itself, so no warnings are needed) or null.
+async function slotOnServer(cfg, slot) {
+  const list = (await serverReports(cfg))?.reports || [];
+  if (list.some((r) => r.slot === slot && r.status === "SENT")) return "SENT";
+  if (list.some((r) => r.slot === slot && r.status === "SCHEDULED")) return "SCHEDULED";
+  return null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Scheduled reports: sent by this extension at the time the employee  */
+/* picked, through their own WhatsApp Web.                             */
+/* ------------------------------------------------------------------ */
+
+// Make one alarm per scheduled report of today (and remove alarms of cancelled ones).
+async function syncScheduled() {
+  const cfg = await getConfig();
+  const data = await serverReports(cfg);
+  if (!data) return { ok: false };
+  const want = new Map();
+  for (const r of data.reports || []) {
+    if (r.status === "SCHEDULED" && r.scheduledFor) want.set(`send-${r.id}`, Math.max(Date.parse(r.scheduledFor), Date.now() + 2000));
+  }
+  for (const a of await chrome.alarms.getAll()) {
+    if (a.name.startsWith("send-") && !want.has(a.name)) await chrome.alarms.clear(a.name);
+  }
+  for (const [name, when] of want) await chrome.alarms.create(name, { when });
+  return { ok: true, count: want.size };
+}
+
+const sendingNow = new Set();
+async function sendScheduled(id) {
+  if (sendingNow.has(id)) return;
+  sendingNow.add(id);
+  try {
+    const cfg = await getConfig();
+    const data = await serverReports(cfg);
+    const r = (data?.reports || []).find((x) => x.id === id);
+    if (!r || r.status !== "SCHEDULED") return; // cancelled, already sent, or replaced
+
+    const [prev] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []);
+    const result = await sendReport({ groupName: r.groupName, message: r.finalMessage, autoSend: data.autoSend !== false }, null);
+
+    await fetch(`${cfg.appUrl}/api/reports/${id}`, {
+      method: "PATCH",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(result && result.ok ? { status: "SENT" } : { status: "FAILED", error: (result && result.code) || "FAILED" }),
+    }).catch(() => {});
+
+    const name = SLOTS[r.slot]?.name || "Report";
+    if (result && result.ok) {
+      // Put the employee back where they were.
+      if (result.mode === "SENT" && prev) {
+        await chrome.tabs.update(prev.id, { active: true }).catch(() => {});
+        await chrome.windows.update(prev.windowId, { focused: true }).catch(() => {});
+      }
+      await markDone({ slots: [r.slot] });
+      chrome.notifications.create(`sched-${id}`, {
+        type: "basic",
+        iconUrl: "icons/icon128.png",
+        title: result.mode === "TYPED" ? `${name}: press Enter in WhatsApp` : `✅ Scheduled ${name.toLowerCase()} sent`,
+        message: result.mode === "TYPED" ? `Your scheduled report is typed in "${r.groupName}". Press Enter in WhatsApp to send it.` : `Sent to "${r.groupName}" from your WhatsApp.`,
+        contextMessage: "WorkPing",
+        requireInteraction: result.mode === "TYPED",
+        priority: 1,
+      });
+    } else {
+      const why =
+        result?.code === "NOT_LOGGED_IN" ? "WhatsApp Web is not logged in. Scan the QR code, then send it from WorkPing."
+          : result?.code === "GROUP_NOT_FOUND" ? `The group "${r.groupName}" was not found in your WhatsApp.`
+            : "WhatsApp Web did not respond. Send it from WorkPing.";
+      chrome.notifications.create(`sched-${id}`, {
+        type: "basic",
+        iconUrl: "icons/icon128.png",
+        title: `❌ Scheduled ${name.toLowerCase()} was NOT sent`,
+        message: why,
+        contextMessage: "WorkPing",
+        requireInteraction: true,
+        priority: 2,
+        silent: cfg.sound,
+      });
+      if (cfg.sound) playSound(2, false);
+      await openReportWindow(r.slot, 0, cfg.warnCount, cfg); // the report page offers "Send it now"
+    }
+  } finally {
+    sendingNow.delete(id);
   }
 }
 
@@ -284,6 +374,7 @@ async function scheduleReminders() {
   await chrome.alarms.create("refresh-schedule", { periodInMinutes: 30 });
 
   await catchUp(cfg, schedule);
+  await syncScheduled();
 }
 
 // If Chrome was closed (or the computer asleep) at report time, start / continue the warnings now.
@@ -316,11 +407,13 @@ async function warn(slot) {
     return;
   }
 
-  if (await sentOnServer(cfg, slot)) {
+  const onServer = await slotOnServer(cfg, slot);
+  if (onServer === "SENT") {
     rem.done[slot] = true;
     await saveState(rem);
     return;
   }
+  if (onServer === "SCHEDULED") return; // it goes out by itself at its time; if that fails, the employee is alerted then
 
   const n = (rem.warned[slot] || 0) + 1;
   if (n > cfg.warnCount) return;
@@ -367,7 +460,7 @@ async function remind(slot, n, total, cfg) {
 }
 
 async function openReportWindow(slot, n, total, cfg) {
-  const url = `${cfg.appUrl}/?slot=${slot}&warn=${n}&of=${total}`;
+  const url = n > 0 ? `${cfg.appUrl}/?slot=${slot}&warn=${n}&of=${total}` : `${cfg.appUrl}/?slot=${slot}`;
   const { popupWinId } = await chrome.storage.session.get("popupWinId");
   if (popupWinId) {
     const win = await chrome.windows.get(popupWinId, { populate: true }).catch(() => null);
@@ -428,6 +521,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (alarm.name === "refresh-schedule") return scheduleReminders();
   if (alarm.name.startsWith("snooze-")) return remindAgain(alarm.name.slice(7));
   if (alarm.name.startsWith("warn-")) return warn(alarm.name.slice(5));
+  if (alarm.name.startsWith("send-")) return sendScheduled(alarm.name.slice(5));
   if (alarm.name.startsWith("slot-")) {
     const slot = alarm.name.slice(5);
     const cfg = await getConfig();
@@ -445,7 +539,7 @@ async function remindAgain(slot) {
   const cfg = await getConfig();
   const schedule = await getSchedule(cfg);
   const rem = await getState(today(schedule.timezone).day);
-  if (rem.done[slot] || !isOpenNow(schedule, slot) || (await sentOnServer(cfg, slot))) return;
+  if (rem.done[slot] || !isOpenNow(schedule, slot) || (await slotOnServer(cfg, slot))) return;
   await remind(slot, rem.warned[slot] || 1, cfg.warnCount, cfg);
 }
 
@@ -454,6 +548,11 @@ function slotFromNotification(id) {
 }
 
 chrome.notifications.onClicked.addListener(async (id) => {
+  if (id.startsWith("sched-")) {
+    chrome.notifications.clear(id);
+    stopSound();
+    return;
+  }
   const slot = slotFromNotification(id);
   if (!slot) return;
   stopSound();

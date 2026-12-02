@@ -33,7 +33,8 @@ model Report {
   polishedText String
   finalMessage String    @default("")
   groupName    String
-  status       String    @default("PENDING") // "PENDING" | "SENT" | "FAILED"
+  status       String    @default("PENDING") // "PENDING" | "SCHEDULED" | "SENT" | "FAILED"
+  scheduledFor DateTime? // when the employee's Chrome extension should send it (scheduled reports only)
   error        String    @default("")
   createdAt    DateTime  @default(now())
   sentAt       DateTime?

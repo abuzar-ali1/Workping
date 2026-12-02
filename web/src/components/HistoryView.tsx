@@ -6,7 +6,7 @@ import { AnimatedNumber, Skeleton, Spinner } from "@/components/ui";
 type Slot = "START" | "MID" | "END";
 type Rep = {
   id: string; slot: Slot; status: string; rawText: string; polishedText: string; finalMessage: string;
-  groupName: string; error: string; createdAt: string; sentAt: string | null; attempts: number;
+  groupName: string; error: string; createdAt: string; sentAt: string | null; scheduledFor: string | null; attempts: number;
 };
 type Day = { day: string; isToday: boolean; sent: number; slots: Record<Slot, Rep | null> };
 
@@ -123,7 +123,7 @@ export default function HistoryView({ userId }: { userId?: string }) {
                       <p className={`whitespace-pre-wrap text-sm text-slate-600 ${isOpen ? "" : "line-clamp-3"}`}>{r.polishedText || r.rawText}</p>
                       <div className="mt-2 flex items-center justify-between text-xs text-slate-400">
                         <span>
-                          {r.status === "SENT" ? `Sent ${time(r.sentAt)}` : `Written ${time(r.createdAt)}`}
+                          {r.status === "SENT" ? `Sent ${time(r.sentAt)}` : r.status === "SCHEDULED" ? `Will send ${time(r.scheduledFor)}` : `Written ${time(r.createdAt)}`}
                           {r.attempts > 1 && ` · ${r.attempts} tries`}
                         </span>
                         <button className="font-semibold text-emerald-700 transition hover:text-emerald-900" onClick={() => setOpen(isOpen ? null : key)}>
@@ -201,6 +201,7 @@ function Stat({ label, value, suffix = "", icon, i, bar }: { label: string; valu
 function Pill({ r }: { r: Rep | null }) {
   if (!r) return <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-500">—</span>;
   if (r.status === "SENT") return <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-700">Sent</span>;
+  if (r.status === "SCHEDULED") return <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-semibold text-indigo-700">Scheduled</span>;
   if (r.status === "FAILED") return <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-700">Failed</span>;
   return <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-700">Pending</span>;
 }

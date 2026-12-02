@@ -44,6 +44,11 @@ export async function sendViaExtension(payload: {
   return res ?? { ok: false, code: "TIMEOUT", error: "WhatsApp Web took too long to respond. Please try again." };
 }
 
+/** Ask the extension to (re)load today's scheduled reports, so it sends each one at its time. */
+export async function syncScheduled() {
+  await call("SCHEDULE_SYNC", null, 5000);
+}
+
 /** Tell the extension these reports are sent today, so it stops the reminder warnings for them. */
 export async function reportDone(slots: ("START" | "MID" | "END")[]) {
   if (!slots.length) return;

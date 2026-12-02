@@ -90,6 +90,18 @@ If Chrome was closed at report time, the warnings start as soon as Chrome opens.
 
 Without the extension, the web page gives the same 3 warnings (sound + desktop notification + blinking tab title), but only while the WorkPing tab is open.
 
+### Scheduled reports (every employee)
+Write a report now and let it go out later, e.g. write the mid-day report at 11 AM and send it at 1:45 PM.
+
+1. On **My Report**, click the report's card (a locked one says *click to schedule*), write it and **Polish with AI**.
+2. Choose **⏰ Schedule**, pick a time inside that report's window, and click **Schedule for …**.
+3. At that time the employee's WorkPing extension sends it from **their own WhatsApp**, then shows "Scheduled report sent".
+
+- A scheduled report counts as handled: no alarm or warnings for it.
+- Scheduling it again replaces the old one. The card has **Cancel schedule**.
+- Chrome must be open with WhatsApp Web logged in. If Chrome was closed at that time, it is sent as soon as Chrome opens (if the window is still open). If it couldn't be sent, the employee gets an alarm and a **Send it now** button.
+- Admins see it as **⏰ time** on the board until it is sent.
+
 **After updating the extension files, click the reload icon for WorkPing on `chrome://extensions`.**
 
 ---
@@ -177,5 +189,5 @@ Always upload with `git push`. Never drag files onto the GitHub website, because
   npm run pack-extension
   ```
   Commit and push. Employees download the zip again from `/setup`, replace their WorkPing-extension folder, and click reload ↻ on `chrome://extensions`.
-- **Changed the database (prisma/schema.prisma)?** Run `npm run go-online` again before pushing.
+- **Changed the database (prisma/schema.prisma)?** Run `npm run update-online-db` **before** pushing. It only adds the new columns online and doesn't touch any data. (Don't use `go-online` for this: it copies this computer's settings over the online ones.)
 - After going live, the **online** copy is the real one. Employees, reports and settings you change on your computer stay on your computer.

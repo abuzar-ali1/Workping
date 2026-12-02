@@ -4,13 +4,16 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Header from "@/components/Header";
 import { AnimatedNumber, Dots, HeroBg, PageSkeleton, Skeleton, Spinner, SuccessCheck } from "@/components/ui";
-import { checkWhatsApp, pingExtension, reportDone, sendViaExtension } from "@/lib/extension";
+import { checkWhatsApp, pingExtension, reportDone, sendViaExtension, syncScheduled } from "@/lib/extension";
 import { playAlarm, unlockAudio, useWebReminders, WARN_COUNT } from "@/lib/alarm";
-import { nowInZone, openSlot, slotWindows, to12h, toMinutes, type ScheduleTimes } from "@/lib/time";
+import { nowInZone, openSlot, REMIND_KEY, slotWindows, to12h, toMinutes, type ScheduleTimes } from "@/lib/time";
 
 type Slot = "START" | "MID" | "END";
 type User = { id: string; name: string; email: string; role: string; groupName: string };
-type Report = { id: string; slot: Slot; status: string; error: string; finalMessage: string; createdAt: string; sentAt: string | null };
+type Report = {
+  id: string; slot: Slot; status: string; error: string; rawText: string; polishedText: string; finalMessage: string;
+  createdAt: string; sentAt: string | null; scheduledFor: string | null;
+};
 type WaState = "CHECKING" | "NO_EXTENSION" | "NOT_OPEN" | "LOADING" | "NOT_LOGGED_IN" | "LOGGED_IN";
 type Step = "write" | "polishing" | "preview" | "sending" | "done";
 
@@ -21,6 +24,27 @@ const SLOTS: { id: Slot; label: string; short: string; emoji: string; key: "star
 ];
 const DEFAULT_SCHEDULE: ScheduleTimes = {
   timezone: "Asia/Karachi", startTime: "09:30", midTime: "13:30", endTime: "17:30", midOpen: "13:00", endOpen: "16:00", dayClose: "23:00",
+};
+
+const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+const clockTime = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+/** A sensible default time to schedule a report: its reminder time if still ahead, else ~15 minutes from now (inside its window). */
+function defaultSendAt(s: ScheduleTimes, slot: Slot) {
+  const w = slotWindows(s)[slot];
+  const now = nowInZone(s.timezone).minutes;
+  const remind = toMinutes(s[REMIND_KEY[slot]]);
+  let m = remind > now ? remind : Math.ceil((now + 15) / 5) * 5;
+  m = Math.max(m, w.open);
+  if (m >= w.close) m = w.close - 1;
+  return hhmm(m);
+}
+
+const FAIL_REASON: Record<string, string> = {
+  NOT_SENT_IN_TIME: "Chrome was closed or offline at the scheduled time",
+  NOT_LOGGED_IN: "WhatsApp Web was not logged in",
+  GROUP_NOT_FOUND: "the WhatsApp group was not found",
+  TIMEOUT: "WhatsApp Web did not respond",
 };
 
 function fmtGap(mins: number) {
@@ -63,17 +87,27 @@ function ReportPage() {
   );
   const [clock, tick] = useState(0); // bumps every 30 s so times and open/closed windows stay current
   const [notifPerm, setNotifPerm] = useState<NotificationPermission | "unsupported">("default");
+  const [composeFor, setComposeFor] = useState<Slot | null>(null); // a report picked by the employee (e.g. to schedule a later one)
+  const [schedMode, setSchedMode] = useState(false);
+  const [sendAt, setSendAt] = useState("");
+  const [doneTitle, setDoneTitle] = useState("Report sent!");
+  const [autoSendSetting, setAutoSendSetting] = useState(true);
 
   const sched = schedule ?? DEFAULT_SCHEDULE;
   // Only the report whose time window is open right now can be written (null = all closed, e.g. at night).
   const activeSlot: Slot | null = openSlot(sched);
-  const [workingSlot, setWorkingSlot] = useState<Slot | null>(activeSlot);
+  // The report being written: the one picked by the employee while its window hasn't closed, otherwise the open one.
+  const minutesNow = nowInZone(sched.timezone).minutes;
+  const composeSlot: Slot | null = composeFor && minutesNow < slotWindows(sched)[composeFor].close ? composeFor : activeSlot;
+  const [workingSlot, setWorkingSlot] = useState<Slot | null>(composeSlot);
 
   const loadReports = useCallback(async () => {
     const r = await apiFetch("/api/reports");
     if (!r.ok) return;
-    const list: Report[] = (await r.json()).reports;
+    const data = await r.json();
+    const list: Report[] = data.reports;
     setReports(list);
+    setAutoSendSetting(data.autoSend !== false);
     setReportsLoaded(true);
     // Let the extension know which reports are already sent, so it doesn't keep warning.
     reportDone([...new Set(list.filter((x) => x.status === "SENT").map((x) => x.slot))]);
@@ -114,12 +148,15 @@ function ReportPage() {
   }, [warnParam]);
 
   const sentToday = useCallback((s: Slot) => reports.some((r) => r.slot === s && r.status === "SENT"), [reports]);
+  const scheduledOf = useCallback((s: Slot) => reports.find((r) => r.slot === s && r.status === "SCHEDULED"), [reports]);
+  // A scheduled report counts as handled: no more warnings for it.
+  const handled = useCallback((s: Slot) => sentToday(s) || !!scheduledOf(s), [sentToday, scheduledOf]);
 
   // Fallback reminders in this tab when the Chrome extension is not installed.
   useWebReminders({
     enabled: wa === "NO_EXTENSION" && !!user,
     schedule,
-    isSent: sentToday,
+    isSent: handled,
     onWarn: (s, n) => {
       setAlert({ slot: s, n, of: WARN_COUNT });
     },
@@ -127,24 +164,37 @@ function ReportPage() {
 
   // When a window closes (e.g. at 1:00 PM), drop the half-finished report of the closed one.
   useEffect(() => {
-    if (activeSlot === workingSlot) return;
+    if (composeSlot === workingSlot) return;
     if (workingSlot && (polished || pendingId || step === "preview")) {
       setError(`The ${SLOTS.find((x) => x.id === workingSlot)!.label.toLowerCase()} window has closed, so it can no longer be sent.`);
       setPolished("");
       setPendingId(null);
       setStep("write");
     }
-    setWorkingSlot(activeSlot);
-  }, [activeSlot, workingSlot, polished, pendingId, step]);
+    setWorkingSlot(composeSlot);
+  }, [composeSlot, workingSlot, polished, pendingId, step]);
+
+  function pickSlot(slot: Slot) {
+    if (slot === composeSlot) return;
+    setComposeFor(slot);
+    setWorkingSlot(slot);
+    setPolished("");
+    setPendingId(null);
+    setError("");
+    setNotice("");
+    setStep("write");
+    setSchedMode(slot !== activeSlot);
+    setSendAt(defaultSendAt(sched, slot));
+  }
 
   async function polish() {
-    if (!activeSlot) return;
+    if (!composeSlot) return;
     setError("");
     setStep("polishing");
     const r = await apiFetch("/api/polish", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: raw, slot: activeSlot }),
+      body: JSON.stringify({ text: raw, slot: composeSlot }),
     });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) {
@@ -153,10 +203,11 @@ function ReportPage() {
       return;
     }
     setPolished(data.polished);
+    if (!sendAt) setSendAt(defaultSendAt(sched, composeSlot));
     setStep("preview");
   }
 
-  async function deliver(id: string, message: string, groupName: string, autoSend: boolean) {
+  async function deliver(id: string, message: string, groupName: string, autoSend: boolean, slot: Slot) {
     const result = await sendViaExtension({ groupName, message, autoSend });
     if (result.ok) {
       await apiFetch(`/api/reports/${id}`, {
@@ -164,8 +215,9 @@ function ReportPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: "SENT" }),
       });
-      if (activeSlot) reportDone([activeSlot]);
-      if (alert?.slot === activeSlot) setAlert(null);
+      reportDone([slot]);
+      if (alert?.slot === slot) setAlert(null);
+      setDoneTitle("Report sent!");
       setNotice(result.mode === "TYPED" ? `Your report is typed in "${groupName}". Press Enter in WhatsApp to send it.` : `Report sent to "${groupName}".`);
       setPendingId(null);
       setRaw("");
@@ -196,13 +248,13 @@ function ReportPage() {
   }
 
   async function send() {
-    if (!user || !activeSlot) return;
+    if (!user || !activeSlot || composeSlot !== activeSlot) return;
     setError("");
     setNotice("");
     setStep("sending");
     if (pendingId) {
       // Retry the same report so the history doesn't fill with duplicates.
-      return deliver(pendingId, pendingMessage, user.groupName, pendingAuto);
+      return deliver(pendingId, pendingMessage, user.groupName, pendingAuto, activeSlot);
     }
     const r = await apiFetch("/api/reports", {
       method: "POST",
@@ -215,7 +267,59 @@ function ReportPage() {
       setStep("preview");
       return;
     }
-    await deliver(data.id, data.message, data.groupName, data.autoSend);
+    await deliver(data.id, data.message, data.groupName, data.autoSend, activeSlot);
+  }
+
+  // Save the report now; the employee's Chrome extension sends it at the chosen time.
+  async function scheduleReport() {
+    if (!user || !composeSlot || !sendAt) return;
+    setError("");
+    setNotice("");
+    setStep("sending");
+    const r = await apiFetch("/api/reports", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ slot: composeSlot, rawText: raw, polishedText: polished, sendAt }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      setError(data.error || "Could not schedule the report.");
+      setStep("preview");
+      return;
+    }
+    await syncScheduled();
+    if (alert?.slot === composeSlot) setAlert(null);
+    setDoneTitle("Report scheduled!");
+    setNotice(`It will be sent to "${data.groupName}" at ${to12h(sendAt)} from your own WhatsApp. Keep Chrome open with WhatsApp Web logged in.`);
+    setRaw("");
+    setPolished("");
+    setPendingId(null);
+    setStep("done");
+    loadReports();
+  }
+
+  async function cancelScheduled(r: Report) {
+    if (!confirm(`Cancel the report scheduled for ${clockTime(r.scheduledFor!)}?`)) return;
+    const res = await apiFetch(`/api/reports/${r.id}`, { method: "DELETE" });
+    if (!res.ok) setError((await res.json().catch(() => ({}))).error || "Could not cancel it.");
+    else setNotice("Scheduled report cancelled.");
+    await syncScheduled();
+    loadReports();
+  }
+
+  // A scheduled report that couldn't be sent: load it so the employee can send it now with one click.
+  function retryScheduled(r: Report) {
+    setComposeFor(r.slot);
+    setWorkingSlot(r.slot);
+    setRaw(r.rawText);
+    setPolished(r.polishedText);
+    setPendingId(r.id);
+    setPendingMessage(r.finalMessage);
+    setPendingAuto(autoSendSetting);
+    setSchedMode(false);
+    setError("");
+    setNotice("");
+    setStep("preview");
   }
 
   async function copyText(text: string) {
@@ -238,11 +342,13 @@ function ReportPage() {
       const at = toMinutes(sched[s.key]);
       const list = reports.filter((r) => r.slot === s.id);
       const best = list.find((r) => r.status === "SENT") ?? list[0];
+      const scheduled = list.find((r) => r.status === "SCHEDULED");
       const state: SlotState =
-        best?.status === "SENT" ? "sent" : minutes >= w.close ? "missed" : minutes < w.open ? "upcoming" : minutes >= at ? "due" : "open";
+        best?.status === "SENT" ? "sent" : scheduled ? "scheduled" : minutes >= w.close ? "missed" : minutes < w.open ? "upcoming" : minutes >= at ? "due" : "open";
       return {
         ...s, time: sched[s.key], opensAt: to12h(w.openAt), closesAt: to12h(w.closeAt),
-        state, sentAt: best?.sentAt, opensIn: w.open - minutes, closesIn: w.close - minutes,
+        state, sentAt: best?.sentAt, opensIn: w.open - minutes, closesIn: w.close - minutes, scheduled,
+        failedSchedule: !best || best.status !== "FAILED" || !best.scheduledFor ? null : best,
       };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -264,7 +370,10 @@ function ReportPage() {
   const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: sched.timezone, hour: "numeric", hourCycle: "h23" }).format(new Date()));
   const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
   const today = new Intl.DateTimeFormat("en-GB", { timeZone: sched.timezone, weekday: "long", day: "numeric", month: "long" }).format(new Date());
-  const current = timeline.find((s) => s.id === activeSlot);
+  const current = timeline.find((s) => s.id === composeSlot);
+  const canSendNow = composeSlot !== null && composeSlot === activeSlot;
+  const scheduling = schedMode || !canSendNow;
+  const win = current ? slotWindows(sched)[current.id] : null;
   const nextOpen = timeline.find((t) => t.state === "upcoming");
   const busy = step === "polishing" || step === "sending";
   const stepIndex = step === "write" || step === "polishing" ? 0 : step === "preview" || step === "sending" ? 1 : 2;
@@ -291,19 +400,24 @@ function ReportPage() {
       </div>
 
       <main className="relative mx-auto -mt-14 max-w-5xl space-y-5 px-4 pb-10">
-        {alert && alert.slot === activeSlot && !sentToday(alert.slot) && <WarningBanner alert={alert} onWrite={() => { setAlert(null); document.getElementById("raw")?.focus(); }} onClose={() => setAlert(null)} />}
+        {alert && alert.slot === activeSlot && !handled(alert.slot) && <WarningBanner alert={alert} onWrite={() => { setAlert(null); document.getElementById("raw")?.focus(); }} onClose={() => setAlert(null)} />}
 
         {/* Timeline */}
         <section className="grid gap-3 sm:grid-cols-3">
           {timeline.map((t, i) => {
-            const selected = t.id === activeSlot;
+            const selected = t.id === composeSlot;
+            const pickable = t.state !== "missed" && t.state !== "sent";
             const live = t.state === "open" || t.state === "due";
             const elapsed = live ? Math.min(100, Math.max(0, (-t.opensIn / (t.closesIn - t.opensIn)) * 100)) : t.state === "upcoming" ? 0 : 100;
             return (
               <div
                 key={t.id}
                 style={{ "--i": i } as React.CSSProperties}
-                className={`card card-hover stagger relative animate-fade-up overflow-hidden p-4 ${selected ? "border-emerald-400 ring-4 ring-emerald-500/15" : t.state === "sent" ? "" : "bg-slate-50/80"}`}
+                role={pickable && !selected ? "button" : undefined}
+                tabIndex={pickable && !selected ? 0 : undefined}
+                onClick={() => pickable && pickSlot(t.id)}
+                onKeyDown={(e) => pickable && e.key === "Enter" && pickSlot(t.id)}
+                className={`card card-hover stagger relative animate-fade-up overflow-hidden p-4 ${pickable && !selected ? "cursor-pointer" : ""} ${selected ? "border-emerald-400 ring-4 ring-emerald-500/15" : t.state === "sent" ? "" : "bg-slate-50/80"}`}
               >
                 {selected && <span className="pointer-events-none absolute -right-10 -top-10 h-28 w-28 rounded-full bg-emerald-400/15 blur-2xl" />}
                 <div className="relative flex items-start justify-between">
@@ -314,13 +428,14 @@ function ReportPage() {
                 <p className="relative text-sm text-slate-500">{t.opensAt} – {t.closesAt}</p>
                 {!reportsLoaded ? <Skeleton className="relative mt-2 h-3 w-28" /> : <p className={`relative mt-1 text-xs font-medium ${live ? "text-amber-600" : t.state === "sent" ? "text-emerald-600" : t.state === "missed" ? "text-red-500" : "text-slate-400"}`}>
                   {t.state === "sent" && t.sentAt && <>✓ Sent at {new Date(t.sentAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</>}
-                  {t.state === "upcoming" && <>🔒 Opens in {fmtGap(t.opensIn)}</>}
+                  {t.state === "upcoming" && <>🔒 Opens in {fmtGap(t.opensIn)} · <span className="text-indigo-600">click to schedule</span></>}
+                  {t.state === "scheduled" && t.scheduled?.scheduledFor && <span className="text-indigo-600">⏰ Will send at {clockTime(t.scheduled.scheduledFor)}</span>}
                   {live && <>⏳ Closes in {fmtGap(t.closesIn)}</>}
                   {t.state === "missed" && <>Closed – not sent</>}
                 </p>}
                 <span className="absolute inset-x-0 bottom-0 h-1 bg-slate-100">
                   <span
-                    className={`block h-full transition-[width] duration-1000 ease-out ${t.state === "sent" ? "bg-gradient-to-r from-emerald-400 to-teal-500" : live ? "bg-gradient-to-r from-amber-300 to-orange-400" : t.state === "missed" ? "bg-red-300" : ""}`}
+                    className={`block h-full transition-[width] duration-1000 ease-out ${t.state === "sent" ? "bg-gradient-to-r from-emerald-400 to-teal-500" : t.state === "scheduled" ? "bg-gradient-to-r from-indigo-300 to-violet-400" : live ? "bg-gradient-to-r from-amber-300 to-orange-400" : t.state === "missed" ? "bg-red-300" : ""}`}
                     style={{ width: `${t.state === "sent" ? 100 : elapsed}%` }}
                   />
                 </span>
@@ -349,9 +464,13 @@ function ReportPage() {
               <div>
                 <h2 className="flex items-center gap-2 text-lg font-bold">
                   {current.emoji} {current.label}
-                  <span className="relative ml-1 flex h-2.5 w-2.5"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500" /></span>
+                  {canSendNow ? (
+                    <span className="relative ml-1 flex h-2.5 w-2.5"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500" /></span>
+                  ) : (
+                    <span className="ml-1 rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-semibold text-indigo-700">opens {current.opensAt}</span>
+                  )}
                 </h2>
-                <p className="text-sm text-slate-500">{current.prompt} <span className="text-slate-400">· open until {current.closesAt}</span></p>
+                <p className="text-sm text-slate-500">{current.prompt} <span className="text-slate-400">· {canSendNow ? `open until ${current.closesAt}` : `write it now and schedule it for ${current.opensAt} – ${current.closesAt}`}</span></p>
               </div>
               <Stepper index={stepIndex} />
             </div>
@@ -359,7 +478,7 @@ function ReportPage() {
             {step === "done" ? (
               <div className="flex animate-fade-in flex-col items-center px-5 py-10 text-center">
                 <SuccessCheck className="h-16 w-16" />
-                <h3 className="mt-4 text-xl font-bold">Report sent!</h3>
+                <h3 className="mt-4 text-xl font-bold">{doneTitle}</h3>
                 <p className="mt-1 max-w-md text-sm text-slate-500">{notice}</p>
                 <button className="btn-secondary mt-6" onClick={() => { setNotice(""); setStep("write"); }}>✍️ Write an update</button>
               </div>
@@ -367,6 +486,18 @@ function ReportPage() {
             <div className="p-5">
               {!user.groupName && (
                 <p className="mb-4 animate-fade-up rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">The team WhatsApp group is not set yet. Ask your admin to set it.</p>
+              )}
+              {current.scheduled?.scheduledFor && step === "write" && (
+                <div className="mb-4 flex animate-fade-up flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm text-indigo-800">
+                  <span>⏰ This report is scheduled for <b>{clockTime(current.scheduled.scheduledFor)}</b>. Writing a new one replaces it.</span>
+                  <button className="text-xs font-semibold text-indigo-700 underline-offset-2 hover:underline" onClick={() => cancelScheduled(current.scheduled!)}>Cancel schedule</button>
+                </div>
+              )}
+              {current.failedSchedule && step === "write" && (
+                <div className="mb-4 flex animate-fade-up flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+                  <span>Your scheduled report was not sent ({FAIL_REASON[current.failedSchedule.error] || "sending failed"}).</span>
+                  {canSendNow && <button className="btn-primary py-1.5 text-xs" onClick={() => retryScheduled(current.failedSchedule!)}>Send it now</button>}
+                </div>
               )}
               {sentToday(current.id) && step === "write" && (
                 <p className="mb-4 animate-fade-up rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">✓ You already sent this report today. You can send an update if you want.</p>
@@ -416,12 +547,58 @@ function ReportPage() {
                       disabled={step === "sending"}
                     />
                   </div>
+                  {!pendingId && win && (
+                    <div className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-3">
+                      <div className="inline-flex rounded-xl bg-white p-1 text-sm font-semibold ring-1 ring-slate-200">
+                        <button
+                          type="button"
+                          disabled={!canSendNow || step === "sending"}
+                          onClick={() => setSchedMode(false)}
+                          className={`rounded-lg px-3 py-1.5 transition ${!scheduling ? "bg-emerald-600 text-white shadow-sm" : "text-slate-600 hover:text-slate-900 disabled:opacity-40"}`}
+                        >
+                          Send now
+                        </button>
+                        <button
+                          type="button"
+                          disabled={step === "sending"}
+                          onClick={() => { setSchedMode(true); if (!sendAt) setSendAt(defaultSendAt(sched, current.id)); }}
+                          className={`rounded-lg px-3 py-1.5 transition ${scheduling ? "bg-indigo-600 text-white shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
+                        >
+                          ⏰ Schedule
+                        </button>
+                      </div>
+                      {scheduling && (
+                        <label className="flex animate-fade-in flex-wrap items-center gap-2 text-sm text-slate-600">
+                          Send at
+                          <input
+                            type="time"
+                            className="input w-auto py-1.5"
+                            value={sendAt}
+                            min={hhmm(Math.max(win.open, minutesNow + 1))}
+                            max={hhmm(win.close - 1)}
+                            onChange={(e) => setSendAt(e.target.value)}
+                            disabled={step === "sending"}
+                          />
+                          <span className="text-xs text-slate-400">between {current.opensAt} and {current.closesAt}</span>
+                        </label>
+                      )}
+                      {scheduling && wa === "NO_EXTENSION" && (
+                        <p className="w-full text-xs text-red-600">Scheduling needs the WorkPing Chrome extension. <a href="/setup" className="font-semibold underline">Install it</a></p>
+                      )}
+                    </div>
+                  )}
                   <div className="mt-4 flex flex-wrap justify-end gap-2">
                     <button className="btn-secondary" onClick={polish} disabled={step === "sending"}>↻ Polish again</button>
                     {pendingId && <button className="btn-secondary" onClick={() => copyText(pendingMessage)}>📋 Copy text</button>}
-                    <button className="btn-primary px-5" onClick={send} disabled={step === "sending" || !polished.trim()}>
-                      {step === "sending" ? <><Spinner /> Sending via WhatsApp…</> : pendingId ? "↻ Try again" : <>Send to “{user.groupName}” →</>}
-                    </button>
+                    {scheduling ? (
+                      <button className="btn-primary px-5" onClick={scheduleReport} disabled={step === "sending" || !polished.trim() || !sendAt || wa === "NO_EXTENSION"}>
+                        {step === "sending" ? <><Spinner /> Scheduling…</> : <>⏰ Schedule for {sendAt ? to12h(sendAt) : "…"}</>}
+                      </button>
+                    ) : (
+                      <button className="btn-primary px-5" onClick={send} disabled={step === "sending" || !polished.trim()}>
+                        {step === "sending" ? <><Spinner /> Sending via WhatsApp…</> : pendingId ? "↻ Try again" : <>Send to “{user.groupName}” →</>}
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
@@ -567,13 +744,14 @@ function Stepper({ index }: { index: number }) {
   );
 }
 
-type SlotState = "sent" | "open" | "due" | "upcoming" | "missed";
+type SlotState = "sent" | "scheduled" | "open" | "due" | "upcoming" | "missed";
 
 function SlotPill({ state }: { state: SlotState }) {
   const map = {
     sent: ["Sent", "bg-emerald-100 text-emerald-700"],
     open: ["Open now", "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-300"],
     due: ["Due now", "bg-amber-100 text-amber-700 animate-pulse"],
+    scheduled: ["Scheduled", "bg-indigo-100 text-indigo-700"],
     upcoming: ["Locked", "bg-slate-100 text-slate-500"],
     missed: ["Missed", "bg-red-100 text-red-700"],
   } as const;

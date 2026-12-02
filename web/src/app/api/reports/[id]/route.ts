@@ -37,3 +37,13 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   });
   return json({ report: updated });
 }
+
+// Cancel one of your own scheduled reports (only while it is still waiting to be sent).
+export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const { user, res } = await requireUser();
+  if (res) return res;
+  const { id } = await ctx.params;
+  const { count } = await db.report.deleteMany({ where: { id, userId: user.id, status: "SCHEDULED" } });
+  if (!count) return fail("This scheduled report was already sent or cancelled.", 404);
+  return json({ ok: true });
+}

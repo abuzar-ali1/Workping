@@ -1,5 +1,5 @@
 // Admin: who sent which report on a given day.
-import { db, getSettings } from "@/lib/db";
+import { db, expireScheduled, getSettings } from "@/lib/db";
 import { json, requireAdmin } from "@/lib/api";
 import { nowInZone } from "@/lib/time";
 
@@ -7,6 +7,7 @@ export async function GET(req: Request) {
   const { res } = await requireAdmin();
   if (res) return res;
   const s = await getSettings();
+  await expireScheduled(s);
   const url = new URL(req.url);
   const day = url.searchParams.get("day") || nowInZone(s.timezone).day;
 
@@ -20,7 +21,7 @@ export async function GET(req: Request) {
     // Best status per slot: SENT beats FAILED beats PENDING.
     const pick = (slot: string) => {
       const list = mine.filter((r) => r.slot === slot);
-      return list.find((r) => r.status === "SENT") ?? list.find((r) => r.status === "FAILED") ?? list[0] ?? null;
+      return list.find((r) => r.status === "SENT") ?? list.find((r) => r.status === "SCHEDULED") ?? list.find((r) => r.status === "FAILED") ?? list[0] ?? null;
     };
     return {
       id: u.id,

@@ -26,6 +26,19 @@ export function nowInZone(timezone: string, date = new Date()) {
   };
 }
 
+/** The moment when the clock in `timezone` shows HH:MM on the given day (YYYY-MM-DD). */
+export function zonedTime(day: string, hhmm: string, timezone: string) {
+  const [y, mo, d] = day.split("-").map(Number);
+  const [h, m] = hhmm.split(":").map(Number);
+  const guess = Date.UTC(y, mo - 1, d, h, m);
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", { timeZone: timezone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })
+      .formatToParts(new Date(guess)).map((x) => [x.type, x.value])
+  );
+  const offset = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute) - guess;
+  return new Date(guess - offset);
+}
+
 export function toMinutes(hhmm: string) {
   const [h, m] = hhmm.split(":").map(Number);
   return h * 60 + m;
