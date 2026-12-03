@@ -228,6 +228,7 @@ async function getSchedule(cfg, { fresh = false } = {}) {
       if (res.ok) {
         const schedule = await res.json();
         await chrome.storage.local.set({ schedule, scheduleFetchedAt: Date.now() });
+        checkForUpdate(cfg, schedule.latestExtension);
         return schedule;
       }
     } catch {
@@ -235,6 +236,30 @@ async function getSchedule(cfg, { fresh = false } = {}) {
     }
   }
   return (await chrome.storage.local.get("schedule")).schedule || FALLBACK_SCHEDULE;
+}
+
+// When the server has a newer extension, tell the employee (at most once a day) how to update.
+function olderThan(a, b) {
+  const pa = String(a).split(".").map(Number), pb = String(b).split(".").map(Number);
+  for (let i = 0; i < 3; i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) < (pb[i] || 0);
+  return false;
+}
+async function checkForUpdate(cfg, latest) {
+  const mine = chrome.runtime.getManifest().version;
+  if (!latest || !olderThan(mine, latest)) return;
+  const day = new Date().toISOString().slice(0, 10);
+  const { updateNotified } = await chrome.storage.local.get("updateNotified");
+  if (updateNotified === day) return;
+  await chrome.storage.local.set({ updateNotified: day });
+  chrome.notifications.create("update-extension", {
+    type: "basic",
+    iconUrl: "icons/icon128.png",
+    title: "🔄 Please update your WorkPing extension",
+    message: `You have v${mine}, the new one is v${latest}. Click here to download it, then replace the folder and click reload on chrome://extensions.`,
+    contextMessage: "WorkPing",
+    requireInteraction: true,
+    silent: true,
+  });
 }
 
 async function getState(day) {
@@ -551,6 +576,12 @@ function slotFromNotification(id) {
 }
 
 chrome.notifications.onClicked.addListener(async (id) => {
+  if (id === "update-extension") {
+    chrome.notifications.clear(id);
+    const cfg = await getConfig();
+    chrome.tabs.create({ url: `${cfg.appUrl}/setup` });
+    return;
+  }
   if (id.startsWith("sched-")) {
     chrome.notifications.clear(id);
     stopSound();

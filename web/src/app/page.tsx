@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Header from "@/components/Header";
 import { AnimatedNumber, Dots, HeroBg, PageSkeleton, Skeleton, Spinner, SuccessCheck } from "@/components/ui";
+import { isOlderVersion, LATEST_EXTENSION } from "@/lib/version";
 import { checkWhatsApp, pingExtension, reportDone, sendViaExtension, syncScheduled } from "@/lib/extension";
 import { ALARM_STYLES, getAlarmStyle, playAlarm, setAlarmStyle, unlockAudio, useWebReminders, WARN_COUNT, type AlarmStyle } from "@/lib/alarm";
 import { nowInZone, openSlot, REMIND_KEY, slotWindows, to12h, toMinutes, type ScheduleTimes } from "@/lib/time";
@@ -66,6 +67,7 @@ function ReportPage() {
   const params = useSearchParams();
   const paramSlot = params.get("slot");
   const warnParam = Number(params.get("warn") || 0);
+  const [extVersion, setExtVersion] = useState("");
   const [alarmStyle, setAlarmStyleState] = useState<AlarmStyle>("normal");
   useEffect(() => setAlarmStyleState(getAlarmStyle()), []);
   const pickAlarmStyle = (v: AlarmStyle) => {
@@ -121,7 +123,9 @@ function ReportPage() {
   }, []);
 
   const refreshWa = useCallback(async () => {
-    if (!(await pingExtension())) return setWa("NO_EXTENSION");
+    const ext = await pingExtension();
+    if (!ext) return setWa("NO_EXTENSION");
+    setExtVersion(ext.version || "0");
     const s = await checkWhatsApp();
     setWa(s?.state ?? "NO_EXTENSION");
   }, []);
@@ -403,6 +407,24 @@ function ReportPage() {
       </div>
 
       <main className="relative mx-auto -mt-14 max-w-5xl space-y-5 px-4 pb-10">
+        {extVersion && isOlderVersion(extVersion, LATEST_EXTENSION) && (
+          <div className="card animate-fade-up border-2 border-amber-300 bg-amber-50 p-5">
+            <p className="font-bold text-amber-900">🔄 Please update your WorkPing extension (you have v{extVersion}, the new one is v{LATEST_EXTENSION})</p>
+            <p className="mt-1 text-sm text-amber-900/80">
+              The new version has a calm, peaceful reminder sound, the same for all 3 reminders, and stops after the 3rd. Your old version still plays the old alarm until you update.
+            </p>
+            <ol className="mt-2 list-decimal space-y-0.5 pl-5 text-sm text-amber-900/90">
+              <li>Click <b>Download update</b> and unzip it.</li>
+              <li>Replace your old <b>WorkPing-extension</b> folder with the new one (same place).</li>
+              <li>Open <code className="rounded bg-white/70 px-1">chrome://extensions</code> and click the reload ↻ icon on WorkPing.</li>
+              <li>Reload this page. This message disappears when it worked.</li>
+            </ol>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <a href="/WorkPing-extension.zip" download className="btn-primary text-sm">⬇️ Download update</a>
+              <a href="/setup" className="btn-secondary text-sm">Full setup guide</a>
+            </div>
+          </div>
+        )}
         {alert && alert.slot === activeSlot && !handled(alert.slot) && <WarningBanner alert={alert} onWrite={() => { setAlert(null); document.getElementById("raw")?.focus(); }} onClose={() => setAlert(null)} />}
 
         {/* Timeline */}

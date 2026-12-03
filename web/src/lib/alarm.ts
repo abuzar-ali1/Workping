@@ -57,19 +57,18 @@ export function setAlarmStyle(v: AlarmStyle) {
 }
 
 // Same notes as the Chrome extension, so the sound is the same everywhere.
-const NOTES: Record<AlarmStyle, { notes: number[]; gap: number; dur: number; vol: number; every: number }> = {
-  soft: { notes: [330, 392, 523], gap: 0.45, dur: 1.8, vol: 0.07, every: 2.4 }, // E4 G4 C5
-  normal: { notes: [392, 523], gap: 0.5, dur: 1.6, vol: 0.13, every: 2.0 }, // G4 C5
+const NOTES: Record<AlarmStyle, { notes: number[]; gap: number; dur: number; vol: number }> = {
+  soft: { notes: [330, 392, 523], gap: 0.45, dur: 1.8, vol: 0.07 }, // E4 G4 C5
+  normal: { notes: [392, 523], gap: 0.5, dur: 1.6, vol: 0.13 }, // G4 C5
 };
 
-/** level 1–3 = reminder number. The 3rd (last) plays the same calm sound twice; it never gets louder or higher. */
-export function playAlarm(level: number, style: AlarmStyle = getAlarmStyle()) {
+/** All 3 reminders play exactly the same calm sound (the level is ignored on purpose). */
+export function playAlarm(_level: number, style: AlarmStyle = getAlarmStyle()) {
   unlockAudio();
   if (!ctx) return;
   const t0 = ctx.currentTime + 0.05;
   const s = NOTES[style] ?? NOTES.normal;
-  const times = level >= WARN_COUNT ? 2 : 1;
-  for (let i = 0; i < times; i++) s.notes.forEach((f, j) => bell(t0 + i * s.every + j * s.gap, f, s.dur, s.vol));
+  s.notes.forEach((f, j) => bell(t0 + j * s.gap, f, s.dur, s.vol));
 }
 
 export type Schedule = ScheduleTimes;

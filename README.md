@@ -86,7 +86,7 @@ Report times are set in Admin → Settings (default **9:30 AM** morning, **1:30 
 - if the report is not sent, reminds again — **exactly 3 reminders, 10 minutes apart**, then **no more sound** that day for that report
 - stops as soon as that report is sent. Notifications have **Write report now** and **Snooze 5 min** buttons (a snoozed reminder comes back **without sound**).
 
-**Alarm sound** (each employee picks one in the extension settings; clicking a style plays it). Both are calm: low notes only, a soft fade, no beeps or sirens, and the sound never gets louder.
+**Alarm sound** (each employee picks one in the extension settings; clicking a style plays it). Both are calm: low notes only, a soft fade, no beeps or sirens. **All 3 reminders play exactly the same sound.**
 
 | Style | Sound |
 |---|---|
@@ -193,11 +193,11 @@ Always upload with `git push`. Never drag files onto the GitHub website, because
 
 ### Updating later
 - **Changed the website code?** In the `WorkPing` folder: `git add -A`, `git commit -m "..."`, `git push`. Vercel updates the site by itself in about a minute.
-- **Changed the extension?** Raise `"version"` in `extension/manifest.json`, then run:
+- **Changed the extension?** Raise `"version"` in `extension/manifest.json` **and** `LATEST_EXTENSION` in `web/src/lib/version.ts` (same number), then run:
   ```powershell
   cd "$HOME\Desktop\WorkPing\web"
   npm run pack-extension
   ```
-  Commit and push. Employees download the zip again from `/setup`, replace their WorkPing-extension folder, and click reload ↻ on `chrome://extensions`.
+  Commit and push. Employees download the zip again from `/setup`, replace their WorkPing-extension folder, and click reload ↻ on `chrome://extensions`. Anyone still on an older version sees a yellow **"Please update your WorkPing extension"** box on My Report (and, from v1.5.0, a Chrome notification once a day) until they update. The extension cannot update itself: each computer keeps its own copy until it is replaced.
 - **Changed the database (prisma/schema.prisma)?** Run `npm run update-online-db` **before** pushing. It only adds the new columns online and doesn't touch any data. (Don't use `go-online` for this: it copies this computer's settings over the online ones.)
 - After going live, the **online** copy is the real one. Employees, reports and settings you change on your computer stay on your computer.
