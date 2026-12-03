@@ -66,7 +66,6 @@ function ReportPage() {
   const params = useSearchParams();
   const paramSlot = params.get("slot");
   const warnParam = Number(params.get("warn") || 0);
-  const soundParam = params.get("sound");
   const [alarmStyle, setAlarmStyleState] = useState<AlarmStyle>("normal");
   useEffect(() => setAlarmStyleState(getAlarmStyle()), []);
   const pickAlarmStyle = (v: AlarmStyle) => {
@@ -150,12 +149,6 @@ function ReportPage() {
     };
   }, [router, loadReports, refreshWa]);
 
-  // Warning opened by the extension: play a matching sound in this window too (it is focused now).
-  useEffect(() => {
-    // Use the alarm style picked in the extension (it is passed in the address).
-    const style = soundParam === "soft" || soundParam === "loud" || soundParam === "normal" ? soundParam : undefined;
-    if (warnParam > 1) playAlarm(Math.min(warnParam, 3), style);
-  }, [warnParam, soundParam]);
 
   const sentToday = useCallback((s: Slot) => reports.some((r) => r.slot === s && r.status === "SENT"), [reports]);
   const scheduledOf = useCallback((s: Slot) => reports.find((r) => r.slot === s && r.status === "SCHEDULED"), [reports]);
@@ -664,7 +657,7 @@ function ReportPage() {
                   {notifPerm === "denied" && <p className="mt-2 text-xs text-red-600">Notifications are blocked for this site. Allow them in Chrome&apos;s site settings.</p>}
                   {notifPerm === "granted" && <p className="mt-2 text-xs font-medium text-emerald-700">✓ Desktop alerts are on</p>}
                   <p className="mt-4 mb-1.5 text-xs font-semibold text-slate-500">Alarm style <span className="font-normal">(click to hear it)</span></p>
-                  <div className="grid grid-cols-3 gap-1.5">
+                  <div className="grid grid-cols-2 gap-1.5">
                     {ALARM_STYLES.map((o) => (
                       <button
                         key={o.value}
@@ -680,7 +673,7 @@ function ReportPage() {
                 </>
               ) : (
                 <p className="text-sm text-slate-600">
-                  <span className="font-semibold text-emerald-700">✓ Alarms are on.</span> At {to12h(sched.startTime)}, {to12h(sched.midTime)} and {to12h(sched.endTime)} you&apos;ll get an alarm and a popup, even on another tab – with {WARN_COUNT} warnings until you send. Choose a <b>soft</b>, <b>normal</b> or <b>loud</b> alarm in the extension settings.
+                  <span className="font-semibold text-emerald-700">✓ Alarms are on.</span> At {to12h(sched.startTime)}, {to12h(sched.midTime)} and {to12h(sched.endTime)} you&apos;ll get an alarm and a popup, even on another tab – with {WARN_COUNT} warnings until you send. Pick a <b>soft</b> or <b>normal</b> (both calm) sound in the extension settings.
                 </p>
               )}
               <button className="btn-secondary group mt-3 w-full text-xs" onClick={() => playAlarm(1, alarmStyle)}>
@@ -728,7 +721,7 @@ function WarningBanner({ alert, onWrite, onClose }: { alert: { slot: Slot; n: nu
             <span className="relative animate-wiggle text-5xl">{final ? "🚨" : alert.n > 1 ? "⚠️" : "🔔"}</span>
           </span>
           <p className="mt-5 text-xs font-bold uppercase tracking-[0.2em] text-white/80">
-            {final ? `Final warning · ${alert.n} of ${alert.of}` : `Warning ${alert.n} of ${alert.of}`}
+            {final ? `Last reminder · ${alert.n} of ${alert.of}` : `Warning ${alert.n} of ${alert.of}`}
           </p>
           <div className="mx-auto mt-2 flex w-32 gap-1.5">
             {Array.from({ length: alert.of }).map((_, i) => (

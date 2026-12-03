@@ -24,17 +24,12 @@
       <h2><span class="num">2</span> Report reminders</h2>
       <p class="muted">Report times come from your admin: <b id="times">loading…</b>.
         At each time WorkPing plays an alarm, shows a notification and pops the report window up – even if you're on another tab.
-        If you ignore it, it warns you again until the report is sent.</p>
+        If you ignore it, it warns you again – 3 warnings in total, then it stops.</p>
 
       <div class="grid2" style="margin-bottom:10px">
         <div class="field">
-          <label for="warnCount">Number of warnings</label>
-          <select id="warnCount">
-            <option value="3">3 warnings</option>
-            <option value="4">4 warnings</option>
-            <option value="5">5 warnings</option>
-            <option value="6">6 warnings</option>
-          </select>
+          <label>Number of warnings</label>
+          <p class="muted" style="margin:6px 0 0"><b>3 warnings</b>, then no more sound</p>
         </div>
         <div class="field">
           <label for="warnGapMin">Time between warnings</label>
@@ -47,13 +42,12 @@
         </div>
       </div>
 
-      <label class="switch"><span><b>Alarm sound</b><small>Plays at each reminder and warning</small></span><input id="sound" type="checkbox" /></label>
+      <label class="switch"><span><b>Alarm sound</b><small>One short, peaceful sound at each of the 3 warnings</small></span><input id="sound" type="checkbox" /></label>
 
       <p class="muted" style="margin-top:10px">Alarm style <small>(click one to hear it)</small></p>
       <div id="styles" class="styles">
-        <label><input type="radio" name="alarmStyle" value="soft" /><span><b>🌙 Soft</b><small>Quiet, gentle bell</small></span></label>
-        <label><input type="radio" name="alarmStyle" value="normal" /><span><b>🔔 Normal</b><small>Clear, pleasant chime</small></span></label>
-        <label><input type="radio" name="alarmStyle" value="loud" /><span><b>🚨 Loud</b><small>Beeping, siren at the end</small></span></label>
+        <label><input type="radio" name="alarmStyle" value="soft" /><span><b>🌙 Soft</b><small>Very quiet, low bell</small></span></label>
+        <label><input type="radio" name="alarmStyle" value="normal" /><span><b>🔔 Normal</b><small>Calm, gentle chime</small></span></label>
       </div>
 
       <p class="muted" style="margin-top:8px">Work days</p>
@@ -61,8 +55,8 @@
 
       <div class="actions">
         <button id="test1">🔔 Test reminder</button>
-        <button id="test2">⚠️ Test 2nd warning</button>
-        <button id="test3">🚨 Test final warning</button>
+        <button id="test2">🔔 Test 2nd warning</button>
+        <button id="test3">🔔 Test 3rd (last) warning</button>
       </div>
     </section>
 

@@ -82,19 +82,18 @@ Outside its window a report is **locked** (before) or **missed** (after). From 1
 ### Reminders
 Report times are set in Admin → Settings (default **9:30 AM** morning, **1:30 PM** mid-day, **5:30 PM** end of day). At each time the extension:
 
-- plays an **alarm sound**, shows a Windows notification and **pops the report window up over whatever tab the employee is on**
-- if the report is not sent, warns again — **at least 3 warnings, 10 minutes apart** (the last one is the "FINAL WARNING")
-- stops as soon as that report is sent. Notifications have **Write report now** and **Snooze 5 min** buttons.
+- plays a short, **peaceful sound**, shows a Windows notification and **pops the report window up over whatever tab the employee is on**
+- if the report is not sent, reminds again — **exactly 3 reminders, 10 minutes apart**, then **no more sound** that day for that report
+- stops as soon as that report is sent. Notifications have **Write report now** and **Snooze 5 min** buttons (a snoozed reminder comes back **without sound**).
 
-**Alarm style** (each employee picks one in the extension settings; clicking a style plays it):
+**Alarm sound** (each employee picks one in the extension settings; clicking a style plays it). Both are calm: low notes only, a soft fade, no beeps or sirens, and the sound never gets louder.
 
 | Style | Sound |
 |---|---|
-| 🌙 Soft | quiet, gentle bell notes |
-| 🔔 Normal (default) | clear, pleasant ding-dong chime that repeats a bit more with each warning |
-| 🚨 Loud | chime, then alarm-clock beeping, then a siren for the final warning |
+| 🌙 Soft | very quiet, low bell notes |
+| 🔔 Normal (default) | calm, gentle ding-dong chime |
 
-If Chrome was closed at report time, the warnings start as soon as Chrome opens. Employees can change the number of warnings (3–6), the gap, the alarm style, sound on/off and work days in the extension settings, and test each warning there. Chrome must be running.
+If Chrome was closed at report time, the warnings start as soon as Chrome opens. Employees can change the gap, the alarm style, sound on/off and work days in the extension settings, and test each warning there. Chrome must be running.
 
 Without the extension, the web page gives the same 3 warnings (sound + desktop notification + blinking tab title), but only while the WorkPing tab is open. The alarm style is then picked in the **Reminders** box on My Report.
 

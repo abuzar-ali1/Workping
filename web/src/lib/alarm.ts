@@ -17,52 +17,35 @@ export function unlockAudio() {
   }
 }
 
-function beep(start: number, freq: number, dur: number, vol: number, type: OscillatorType = "square") {
+// A soft bell note: gentle start, long natural fade-out. Low notes only, so it always sounds calm.
+function bell(start: number, freq: number, dur: number, vol: number) {
   if (!ctx) return;
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
-  osc.type = type;
-  osc.frequency.setValueAtTime(freq, start);
-  gain.gain.setValueAtTime(0, start);
-  gain.gain.linearRampToValueAtTime(vol, start + 0.02);
-  gain.gain.setValueAtTime(vol, start + dur - 0.03);
-  gain.gain.linearRampToValueAtTime(0, start + dur);
-  osc.connect(gain).connect(ctx.destination);
-  osc.start(start);
-  osc.stop(start + dur + 0.01);
-}
-
-function bell(start: number, freq: number, dur: number, vol: number, type: OscillatorType = "sine") {
-  if (!ctx) return;
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
-  osc.type = type;
+  osc.type = "sine";
   osc.frequency.setValueAtTime(freq, start);
   gain.gain.setValueAtTime(0.0001, start);
-  gain.gain.exponentialRampToValueAtTime(vol, start + 0.03);
+  gain.gain.exponentialRampToValueAtTime(vol, start + 0.06);
   gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
   osc.connect(gain).connect(ctx.destination);
   osc.start(start);
   osc.stop(start + dur + 0.02);
 }
 
-/** soft = quiet gentle bell, normal = clear chime, loud = beeping and a siren-like final warning. */
-export type AlarmStyle = "soft" | "normal" | "loud";
+/** Both styles are peaceful: soft = very quiet low bell, normal = calm ding-dong chime. */
+export type AlarmStyle = "soft" | "normal";
 export const ALARM_STYLES: { value: AlarmStyle; label: string; hint: string }[] = [
-  { value: "soft", label: "🌙 Soft", hint: "Quiet bell" },
-  { value: "normal", label: "🔔 Normal", hint: "Clear chime" },
-  { value: "loud", label: "🚨 Loud", hint: "Beeping, siren" },
+  { value: "soft", label: "🌙 Soft", hint: "Very quiet bell" },
+  { value: "normal", label: "🔔 Normal", hint: "Calm chime" },
 ];
 const STYLE_KEY = "wp-alarm-style";
 
 export function getAlarmStyle(): AlarmStyle {
   try {
-    const v = localStorage.getItem(STYLE_KEY);
-    if (v === "soft" || v === "normal" || v === "loud") return v;
+    return localStorage.getItem(STYLE_KEY) === "soft" ? "soft" : "normal";
   } catch {
-    /* storage blocked */
+    return "normal";
   }
-  return "normal";
 }
 
 export function setAlarmStyle(v: AlarmStyle) {
@@ -73,39 +56,20 @@ export function setAlarmStyle(v: AlarmStyle) {
   }
 }
 
-/** level 1 = first reminder, 2 = warning, 3 = final warning. The style defaults to the one this employee picked. */
+// Same notes as the Chrome extension, so the sound is the same everywhere.
+const NOTES: Record<AlarmStyle, { notes: number[]; gap: number; dur: number; vol: number; every: number }> = {
+  soft: { notes: [330, 392, 523], gap: 0.45, dur: 1.8, vol: 0.07, every: 2.4 }, // E4 G4 C5
+  normal: { notes: [392, 523], gap: 0.5, dur: 1.6, vol: 0.13, every: 2.0 }, // G4 C5
+};
+
+/** level 1–3 = reminder number. The 3rd (last) plays the same calm sound twice; it never gets louder or higher. */
 export function playAlarm(level: number, style: AlarmStyle = getAlarmStyle()) {
   unlockAudio();
   if (!ctx) return;
   const t0 = ctx.currentTime + 0.05;
-  const final = level >= 3;
-  if (style === "soft") {
-    const times = final ? 4 : level >= 2 ? 3 : 2;
-    for (let i = 0; i < times; i++) {
-      const t = t0 + i * 1.6;
-      bell(t, 523, 1.2, 0.09);
-      bell(t + 0.28, 659, 1.2, 0.09);
-      bell(t + 0.56, 784, 1.4, 0.09);
-    }
-  } else if (style === "normal") {
-    const times = final ? 6 : level >= 2 ? 4 : 3;
-    const vol = final ? 0.24 : 0.2;
-    for (let i = 0; i < times; i++) {
-      const t = t0 + i * 1.1;
-      bell(t, 784, 0.7, vol, "triangle");
-      bell(t + 0.32, 1047, 0.9, vol, "triangle");
-      if (final) bell(t + 0.64, 1319, 0.8, vol * 0.8, "triangle");
-    }
-  } else if (level <= 1) {
-    for (let i = 0; i < 3; i++) {
-      beep(t0 + i * 0.9, 880, 0.22, 0.25, "sine");
-      beep(t0 + i * 0.9 + 0.25, 1320, 0.32, 0.25, "sine");
-    }
-  } else if (level === 2) {
-    for (let i = 0; i < 5; i++) for (let j = 0; j < 4; j++) beep(t0 + i + j * 0.13, 1000, 0.08, 0.35);
-  } else {
-    for (let i = 0; i < 24; i++) beep(t0 + i * 0.3, i % 2 ? 1400 : 900, 0.22, 0.4, "sawtooth");
-  }
+  const s = NOTES[style] ?? NOTES.normal;
+  const times = level >= WARN_COUNT ? 2 : 1;
+  for (let i = 0; i < times; i++) s.notes.forEach((f, j) => bell(t0 + i * s.every + j * s.gap, f, s.dur, s.vol));
 }
 
 export type Schedule = ScheduleTimes;
@@ -171,7 +135,7 @@ export function useWebReminders(opts: {
         const label = slot === "START" ? "morning" : slot === "MID" ? "mid-day" : "end-of-day";
         playAlarm(due);
         if ("Notification" in window && Notification.permission === "granted") {
-          const n = new Notification(final ? `🚨 FINAL WARNING – ${label} report` : `🔔 Warning ${due} of ${WARN_COUNT} – ${label} report`, {
+          const n = new Notification(final ? `🔔 Last reminder – ${label} report` : `🔔 Reminder ${due} of ${WARN_COUNT} – ${label} report`, {
             body: `Your ${label} report is not sent yet. Click to write it now.`,
             requireInteraction: true,
             tag: `workping-${slot}`,
@@ -181,7 +145,7 @@ export function useWebReminders(opts: {
             n.close();
           };
         }
-        flashTitle(final ? "🚨 REPORT OVERDUE" : "🔔 Report due!");
+        flashTitle("🔔 Report due");
         latest.current.onWarn(slot, due);
       });
     }

@@ -2,8 +2,8 @@
 // 1) Handles requests from the web app: PING, STATUS, SEND_REPORT, REPORT_DONE.
 // 2) Report reminders: at each report time it plays an alarm sound, shows a desktop notification
 //    and pops the report window up over whatever the employee is doing (any tab, any window).
-//    If the report is not sent, it warns again (default: 3 warnings, 10 minutes apart),
-//    with the alarm style the employee picked (soft, normal or loud). It stops as soon as that report is sent (or scheduled).
+//    If the report is not sent, it warns again: exactly 3 warnings in total (10 minutes apart by default),
+//    each with one short, peaceful sound (soft or normal). After the 3rd warning there is no more sound. It stops as soon as that report is sent (or scheduled).
 // 3) Scheduled reports: sends a report the employee scheduled at its time, through their own WhatsApp Web.
 
 const DEFAULTS = {
@@ -11,7 +11,7 @@ const DEFAULTS = {
   openWindow: true,
   workDays: [1, 2, 3, 4, 5, 6], // Mon–Sat
   sound: true,
-  alarmStyle: "normal", // soft | normal | loud
+  alarmStyle: "normal", // soft | normal (both quiet and low-pitched)
   warnCount: 3,
   warnGapMin: 10,
 };
@@ -41,7 +41,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function getConfig() {
   const c = await chrome.storage.sync.get(DEFAULTS);
   c.appUrl = (c.appUrl || DEFAULTS.appUrl).replace(/\/+$/, "");
-  c.warnCount = Math.min(6, Math.max(3, Number(c.warnCount) || 3)); // never fewer than 3 warnings
+  c.warnCount = 3; // always exactly 3 warnings – never more
+  if (c.alarmStyle !== "soft") c.alarmStyle = "normal"; // the old "loud" style was removed
   c.warnGapMin = Math.min(30, Math.max(2, Number(c.warnGapMin) || 10));
   return c;
 }
@@ -432,11 +433,12 @@ async function warn(slot) {
 /* The reminder itself: sound + notification + popup window            */
 /* ------------------------------------------------------------------ */
 
-async function remind(slot, n, total, cfg) {
+// quiet = no sound (used after a snooze, so the employee never hears more than the 3 warnings).
+async function remind(slot, n, total, cfg, quiet = false) {
   cfg = cfg || (await getConfig());
   const info = SLOTS[slot];
   const final = n >= total;
-  const tag = final ? "🚨 FINAL WARNING" : n > 1 ? `⚠️ Warning ${n} of ${total}` : `🔔 Reminder 1 of ${total}`;
+  const tag = final ? `🔔 Last reminder (${n} of ${total})` : n > 1 ? `🔔 Reminder ${n} of ${total}` : `🔔 Reminder 1 of ${total}`;
 
   await clearSlotNotifications(slot);
   chrome.notifications.create(`remind-${slot}-${n}-${Date.now()}`, {
@@ -444,24 +446,24 @@ async function remind(slot, n, total, cfg) {
     iconUrl: "icons/icon128.png",
     title: `${tag} · ${info.name}`,
     message: final
-      ? `Your ${info.name.toLowerCase()} is still not sent. Please send it now – your team is waiting.`
+      ? `Your ${info.name.toLowerCase()} is still not sent. This is the last reminder – please send it when you can.`
       : n > 1
         ? `You haven't sent your ${info.name.toLowerCase()} yet. ${info.body}`
         : info.body,
     contextMessage: "WorkPing",
     requireInteraction: true,
     priority: 2,
-    silent: cfg.sound, // our own alarm sound plays instead of the system ding
+    silent: true, // no system ding: only our own peaceful sound plays
     buttons: [{ title: "✍️ Write report now" }, { title: `⏰ Snooze ${Math.min(5, cfg.warnGapMin)} min` }],
   });
 
-  if (cfg.sound) playSound(Math.min(n, 3), final, cfg.alarmStyle);
+  if (cfg.sound && !quiet) playSound(Math.min(n, 3), final, cfg.alarmStyle);
   await openReportWindow(slot, n, total, cfg); // always pop up the report window
   await flashChrome();
 }
 
 async function openReportWindow(slot, n, total, cfg) {
-  const url = n > 0 ? `${cfg.appUrl}/?slot=${slot}&warn=${n}&of=${total}&sound=${cfg.alarmStyle || "normal"}` : `${cfg.appUrl}/?slot=${slot}`;
+  const url = n > 0 ? `${cfg.appUrl}/?slot=${slot}&warn=${n}&of=${total}` : `${cfg.appUrl}/?slot=${slot}`;
   const { popupWinId } = await chrome.storage.session.get("popupWinId");
   if (popupWinId) {
     const win = await chrome.windows.get(popupWinId, { populate: true }).catch(() => null);
@@ -535,13 +537,13 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   }
 });
 
-// After a snooze, repeat the current warning (snoozing does not skip a warning).
+// After a snooze, show the current warning again, without sound (it does not count as a new warning).
 async function remindAgain(slot) {
   const cfg = await getConfig();
   const schedule = await getSchedule(cfg);
   const rem = await getState(today(schedule.timezone).day);
   if (rem.done[slot] || !isOpenNow(schedule, slot) || (await slotOnServer(cfg, slot))) return;
-  await remind(slot, rem.warned[slot] || 1, cfg.warnCount, cfg);
+  await remind(slot, rem.warned[slot] || 1, cfg.warnCount, cfg, true);
 }
 
 function slotFromNotification(id) {
