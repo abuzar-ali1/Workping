@@ -83,7 +83,7 @@ Outside its window a report is **locked** (before) or **missed** (after). From 1
 Report times are set in Admin → Settings (default **9:30 AM** morning, **1:30 PM** mid-day, **5:30 PM** end of day). At each time the extension:
 
 - plays a short, **peaceful sound**, shows a Windows notification and **pops the report window up over whatever tab the employee is on**
-- if the report is not sent, reminds again — **exactly 3 reminders, 10 minutes apart**, then **no more sound** that day for that report
+- if the report is not sent, reminds again — **exactly 3 reminders, 10 minutes apart**, then **no more sound** that day for that report. This is a hard limit: even if the admin changes a time, Chrome restarts or a scheduled send fails, a report never makes more than 3 sounds in a day (the Test buttons in settings don't count)
 - stops as soon as that report is sent. Notifications have **Write report now** and **Snooze 5 min** buttons (a snoozed reminder comes back **without sound**).
 
 **Alarm sound** (each employee picks one in the extension settings; clicking a style plays it). Both are calm: low notes only, a soft fade, no beeps or sirens. **All 3 reminders play exactly the same sound.**

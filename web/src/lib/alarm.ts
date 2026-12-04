@@ -132,7 +132,13 @@ export function useWebReminders(opts: {
 
         const final = due >= WARN_COUNT;
         const label = slot === "START" ? "morning" : slot === "MID" ? "mid-day" : "end-of-day";
-        playAlarm(due);
+        // Hard limit: never more than 3 sounds per report per day (even with several WorkPing tabs open).
+        const sk = `wp-sounds-${day}-${slot}`;
+        const played = Number(localStorage.getItem(sk) || 0);
+        if (played < WARN_COUNT) {
+          localStorage.setItem(sk, String(played + 1));
+          playAlarm(due);
+        }
         if ("Notification" in window && Notification.permission === "granted") {
           const n = new Notification(final ? `🔔 Last reminder – ${label} report` : `🔔 Reminder ${due} of ${WARN_COUNT} – ${label} report`, {
             body: `Your ${label} report is not sent yet. Click to write it now.`,

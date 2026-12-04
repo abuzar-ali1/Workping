@@ -265,9 +265,38 @@ async function checkForUpdate(cfg, latest) {
 async function getState(day) {
   const { rem } = await chrome.storage.local.get("rem");
   if (rem && rem.day === day) return rem;
-  return { day, done: {}, warned: {} };
+  return { day, done: {}, warned: {}, sounds: {} };
 }
-const saveState = (rem) => chrome.storage.local.set({ rem });
+// Saving never lowers a count: if another part saved a higher reminder/sound count meanwhile, the higher one wins.
+async function saveState(rem) {
+  const { rem: old } = await chrome.storage.local.get("rem");
+  if (old && old.day === rem.day) {
+    for (const k of ["warned", "sounds"]) {
+      rem[k] = rem[k] || {};
+      for (const [slot, v] of Object.entries(old[k] || {})) rem[k][slot] = Math.max(rem[k][slot] || 0, v);
+    }
+    for (const [slot, v] of Object.entries(old.done || {})) if (v) rem.done[slot] = true;
+  }
+  await chrome.storage.local.set({ rem });
+}
+
+// HARD LIMIT: at most 3 sounds per report per day, whatever happens (admin changes a time, Chrome restarts,
+// a scheduled send fails, an alarm fires twice...). After the 3rd sound that report stays silent until tomorrow.
+const MAX_SOUNDS = 3;
+let soundLock = Promise.resolve();
+function playReminderSound(slot, cfg) {
+  soundLock = soundLock.then(async () => {
+    if (!cfg.sound) return;
+    const schedule = await getSchedule(cfg);
+    const rem = await getState(today(schedule.timezone).day);
+    rem.sounds = rem.sounds || {};
+    if ((rem.sounds[slot] || 0) >= MAX_SOUNDS) return; // already played 3 times today: stay silent
+    rem.sounds[slot] = (rem.sounds[slot] || 0) + 1;
+    await saveState(rem);
+    await playSound(1, false, cfg.alarmStyle);
+  }).catch(() => {});
+  return soundLock;
+}
 
 // Today's reports of the employee from the WorkPing server (works if they are logged in to WorkPing in this Chrome).
 async function serverReports(cfg) {
@@ -358,9 +387,9 @@ async function sendScheduled(id) {
         contextMessage: "WorkPing",
         requireInteraction: true,
         priority: 2,
-        silent: cfg.sound,
+        silent: true,
       });
-      if (cfg.sound) playSound(2, false, cfg.alarmStyle);
+      await playReminderSound(r.slot, cfg); // counts toward the 3-sound limit
       await openReportWindow(r.slot, 0, cfg.warnCount, cfg); // the report page offers "Send it now"
     }
   } finally {
@@ -458,8 +487,8 @@ async function warn(slot) {
 /* The reminder itself: sound + notification + popup window            */
 /* ------------------------------------------------------------------ */
 
-// quiet = no sound (used after a snooze, so the employee never hears more than the 3 warnings).
-async function remind(slot, n, total, cfg, quiet = false) {
+// quiet = no sound (used after a snooze). test = the Test buttons in settings (they don't count toward the limit).
+async function remind(slot, n, total, cfg, quiet = false, test = false) {
   cfg = cfg || (await getConfig());
   const info = SLOTS[slot];
   const final = n >= total;
@@ -482,7 +511,8 @@ async function remind(slot, n, total, cfg, quiet = false) {
     buttons: [{ title: "✍️ Write report now" }, { title: `⏰ Snooze ${Math.min(5, cfg.warnGapMin)} min` }],
   });
 
-  if (cfg.sound && !quiet) playSound(Math.min(n, 3), final, cfg.alarmStyle);
+  if (test) { if (cfg.sound) playSound(1, false, cfg.alarmStyle); }
+  else if (!quiet) await playReminderSound(slot, cfg);
   await openReportWindow(slot, n, total, cfg); // always pop up the report window
   await flashChrome();
 }
@@ -555,8 +585,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     const cfg = await getConfig();
     const schedule = await getSchedule(cfg);
     const rem = await getState(today(schedule.timezone).day);
-    rem.warned[slot] = 0; // report time: start the warning series from 1
-    await saveState(rem);
+    // No reset here: the count is per day, so a second report-time alarm on the same day can never restart the 3 reminders.
     await warn(slot);
     await scheduleReminders(); // plan tomorrow's one
   }
@@ -634,7 +663,7 @@ function isExtensionPage(sender) {
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id || !isExtensionPage(sender) || msg?.target === "offscreen") return false;
   if (msg?.type === "TEST_REMINDER") {
-    getConfig().then((cfg) => remind(msg.slot || "START", msg.n || 1, cfg.warnCount, cfg));
+    getConfig().then((cfg) => remind(msg.slot || "START", msg.n || 1, cfg.warnCount, cfg, false, true));
   }
   if (msg?.type === "PREVIEW_SOUND") playSound(1, false, msg.style);
   if (msg?.type === "RESCHEDULE") scheduleReminders();
