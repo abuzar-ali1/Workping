@@ -10,7 +10,7 @@ import { ALARM_STYLES, getAlarmStyle, playAlarm, setAlarmStyle, unlockAudio, use
 import { nowInZone, openSlot, REMIND_KEY, slotWindows, to12h, toMinutes, type ScheduleTimes } from "@/lib/time";
 
 type Slot = "START" | "MID" | "END";
-type User = { id: string; name: string; email: string; role: string; groupName: string };
+type User = { id: string; name: string; email: string; role: string; groupName: string; remindersOn?: boolean };
 type Report = {
   id: string; slot: Slot; status: string; error: string; rawText: string; polishedText: string; finalMessage: string;
   createdAt: string; sentAt: string | null; scheduledFor: string | null;
@@ -74,6 +74,17 @@ function ReportPage() {
     setAlarmStyle(v);
     setAlarmStyleState(v);
     playAlarm(1, v);
+  };
+  const [savingAlarms, setSavingAlarms] = useState(false);
+  const toggleAlarms = async () => {
+    if (!user || savingAlarms) return;
+    const next = user.remindersOn === false;
+    setSavingAlarms(true);
+    setUser({ ...user, remindersOn: next }); // show it right away
+    const r = await apiFetch("/api/me", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ remindersOn: next }) }).catch(() => null);
+    if (!r || !r.ok) setUser({ ...user, remindersOn: !next }); // could not save: put it back
+    if (!next) setAlert(null);
+    setSavingAlarms(false);
   };
   const warnOf = Number(params.get("of") || WARN_COUNT);
 
@@ -161,7 +172,7 @@ function ReportPage() {
 
   // Fallback reminders in this tab when the Chrome extension is not installed.
   useWebReminders({
-    enabled: wa === "NO_EXTENSION" && !!user,
+    enabled: wa === "NO_EXTENSION" && !!user && user.remindersOn !== false,
     schedule,
     isSent: handled,
     onWarn: (s, n) => {
@@ -425,7 +436,7 @@ function ReportPage() {
             </div>
           </div>
         )}
-        {alert && alert.slot === activeSlot && !handled(alert.slot) && <WarningBanner alert={alert} onWrite={() => { setAlert(null); document.getElementById("raw")?.focus(); }} onClose={() => setAlert(null)} />}
+        {alert && alert.slot === activeSlot && !handled(alert.slot) && user.remindersOn !== false && <WarningBanner alert={alert} onWrite={() => { setAlert(null); document.getElementById("raw")?.focus(); }} onClose={() => setAlert(null)} />}
 
         {/* Timeline */}
         <section className="grid gap-3 sm:grid-cols-3">
@@ -664,8 +675,28 @@ function ReportPage() {
             </div>
 
             <div className="card animate-fade-up p-5 [animation-delay:360ms]">
-              <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">Reminders</h3>
-              {wa === "CHECKING" ? (
+              <div className="mb-2 flex items-center justify-between gap-3">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">Reminders</h3>
+                <button
+                  role="switch"
+                  aria-checked={user.remindersOn !== false}
+                  aria-label="Report alarms on or off"
+                  onClick={toggleAlarms}
+                  disabled={savingAlarms}
+                  className="flex items-center gap-2 text-xs font-semibold text-slate-600 disabled:opacity-60"
+                >
+                  {user.remindersOn !== false ? "On" : "Off"}
+                  <span className={`relative h-6 w-11 rounded-full transition-colors ${user.remindersOn !== false ? "bg-emerald-500" : "bg-slate-300"}`}>
+                    <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${user.remindersOn !== false ? "left-[22px]" : "left-0.5"}`} />
+                  </span>
+                </button>
+              </div>
+              {user.remindersOn === false ? (
+                <div className="animate-fade-in rounded-xl bg-slate-50 p-3 text-sm text-slate-600">
+                  <p className="font-semibold text-slate-700">🔕 Alarms are off</p>
+                  <p className="mt-1">You won&apos;t get any report alarms, sounds or popups – here or from the WorkPing extension. You can still write and send reports any time. Turn the switch on to get reminders again.</p>
+                </div>
+              ) : wa === "CHECKING" ? (
                 <div className="space-y-2"><Skeleton className="h-3 w-full" /><Skeleton className="h-3 w-5/6" /><Skeleton className="h-3 w-2/3" /></div>
               ) : wa === "NO_EXTENSION" ? (
                 <>
@@ -698,9 +729,9 @@ function ReportPage() {
                   <span className="font-semibold text-emerald-700">✓ Alarms are on.</span> At {to12h(sched.startTime)}, {to12h(sched.midTime)} and {to12h(sched.endTime)} you&apos;ll get an alarm and a popup, even on another tab – with {WARN_COUNT} warnings until you send. Pick a <b>soft</b> or <b>normal</b> (both calm) sound in the extension settings.
                 </p>
               )}
-              <button className="btn-secondary group mt-3 w-full text-xs" onClick={() => playAlarm(1, alarmStyle)}>
+              {user.remindersOn !== false && <button className="btn-secondary group mt-3 w-full text-xs" onClick={() => playAlarm(1, alarmStyle)}>
                 <span className="transition-transform group-hover:scale-125">🔊</span> Test alarm sound
-              </button>
+              </button>}
             </div>
           </aside>
         </div>

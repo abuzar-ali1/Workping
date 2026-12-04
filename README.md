@@ -95,6 +95,8 @@ Report times are set in Admin → Settings (default **9:30 AM** morning, **1:30 
 
 If Chrome was closed at report time, the warnings start as soon as Chrome opens. Employees can change the gap, the alarm style, sound on/off and work days in the extension settings, and test each warning there. Chrome must be running.
 
+**Turning alarms off:** every employee has an **On / Off** switch in the **Reminders** box on My Report. Off = no alarms, sounds, notifications or popups at all (from the extension or the web page) until they turn it on again. It is saved on their account, so it applies on every computer. They can still write and send reports.
+
 Without the extension, the web page gives the same 3 warnings (sound + desktop notification + blinking tab title), but only while the WorkPing tab is open. The alarm style is then picked in the **Reminders** box on My Report.
 
 ### Only the last 30 days are kept

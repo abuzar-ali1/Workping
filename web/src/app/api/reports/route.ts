@@ -22,7 +22,8 @@ export async function GET() {
     where: { userId: user.id, day },
     orderBy: { createdAt: "desc" },
   });
-  return json({ day, reports, autoSend: s.autoSend });
+  // remindersOn tells the Chrome extension whether this employee wants report alarms at all.
+  return json({ day, reports, autoSend: s.autoSend, remindersOn: user.remindersOn });
 }
 
 // Create a report and return the exact WhatsApp message to send.

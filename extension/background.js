@@ -287,6 +287,7 @@ let soundLock = Promise.resolve();
 function playReminderSound(slot, cfg) {
   soundLock = soundLock.then(async () => {
     if (!cfg.sound) return;
+    if ((await serverReports(cfg))?.remindersOn === false) return; // the employee turned alarms off
     const schedule = await getSchedule(cfg);
     const rem = await getState(today(schedule.timezone).day);
     rem.sounds = rem.sounds || {};
@@ -308,9 +309,11 @@ async function serverReports(cfg) {
   }
 }
 
-// "SENT", "SCHEDULED" (it will go out by itself, so no warnings are needed) or null.
+// "OFF" (the employee turned alarms off on My Report), "SENT", "SCHEDULED" (it goes out by itself) or null.
 async function slotOnServer(cfg, slot) {
-  const list = (await serverReports(cfg))?.reports || [];
+  const data = await serverReports(cfg);
+  if (data?.remindersOn === false) return "OFF";
+  const list = data?.reports || [];
   if (list.some((r) => r.slot === slot && r.status === "SENT")) return "SENT";
   if (list.some((r) => r.slot === slot && r.status === "SCHEDULED")) return "SCHEDULED";
   return null;
@@ -464,6 +467,10 @@ async function warn(slot) {
   }
 
   const onServer = await slotOnServer(cfg, slot);
+  if (onServer === "OFF") {
+    await chrome.alarms.clear(`warn-${slot}`); // alarms are off: no sound, notification or popup
+    return;
+  }
   if (onServer === "SENT") {
     rem.done[slot] = true;
     await saveState(rem);

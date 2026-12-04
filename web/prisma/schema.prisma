@@ -19,6 +19,7 @@ model User {
   role         String   @default("EMPLOYEE") // "ADMIN" or "EMPLOYEE"
   groupName    String   @default("")         // old per-person group, no longer used (see Settings.groupName)
   active       Boolean  @default(true)
+  remindersOn  Boolean  @default(true)            // the employee's own switch on My Report: false = no report alarms at all
   createdAt    DateTime @default(now())
   reports      Report[]
 }
