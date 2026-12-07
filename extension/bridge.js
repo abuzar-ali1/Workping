@@ -4,7 +4,7 @@
   if (window.__workpingBridge) return;
   window.__workpingBridge = true;
 
-  const ALLOWED = new Set(["PING", "STATUS", "SEND_REPORT", "REPORT_DONE", "SCHEDULE_SYNC"]);
+  const ALLOWED = new Set(["PING", "STATUS", "SEND_REPORT", "REPORT_DONE", "SCHEDULE_SYNC", "STOP_ALARM"]);
 
   window.addEventListener("message", (event) => {
     if (event.source !== window) return;

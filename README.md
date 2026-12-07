@@ -82,7 +82,7 @@ Outside its window a report is **locked** (before) or **missed** (after). From 1
 ### Reminders
 Report times are set in Admin → Settings (default **9:30 AM** morning, **1:30 PM** mid-day, **5:30 PM** end of day). At each time the extension:
 
-- plays a short, **peaceful sound**, shows a Windows notification and **pops the report window up over whatever tab the employee is on**
+- plays the **WorkPing alarm** (a clear two-tone chime) for **30 seconds or until the employee clicks it away**, shows a Windows notification and **pops the report window up over whatever tab the employee is on**
 - if the report is not sent, reminds again — **exactly 3 reminders, 10 minutes apart**, then **no more sound** that day for that report. This is a hard limit: even if the admin changes a time, Chrome restarts or a scheduled send fails, a report never makes more than 3 sounds in a day (the Test buttons in settings don't count)
 - stops as soon as that report is sent. Notifications have **Write report now** and **Snooze 5 min** buttons (a snoozed reminder comes back **without sound**).
 
@@ -93,11 +93,11 @@ Report times are set in Admin → Settings (default **9:30 AM** morning, **1:30 
 | 🌙 Soft | very quiet, low bell notes |
 | 🔔 Normal (default) | calm, gentle ding-dong chime |
 
-If Chrome was closed at report time, the warnings start as soon as Chrome opens. Employees can change the gap, the alarm style, sound on/off and work days in the extension settings, and test each warning there. Chrome must be running.
+If Chrome was closed at report time, the warnings start as soon as Chrome opens. Employees can change the gap, sound on/off and work days in the extension settings, and test each warning there. Chrome must be running.
 
 **Turning alarms off:** every employee has an **On / Off** switch in the **Reminders** box on My Report. Off = no alarms, sounds, notifications or popups at all (from the extension or the web page) until they turn it on again. It is saved on their account, so it applies on every computer. They can still write and send reports.
 
-Without the extension, the web page gives the same 3 warnings (sound + desktop notification + blinking tab title), but only while the WorkPing tab is open. The alarm style is then picked in the **Reminders** box on My Report.
+Without the extension, the web page gives the same 3 warnings (sound + desktop notification + blinking tab title), but only while the WorkPing tab is open. On phones, the 30-second alarm rings only while the WorkPing app is open on screen; when it is closed, the phone shows a notification with its own notification sound (websites can't play a custom or longer sound there).
 
 ### Only the last 30 days are kept
 Reports are kept for **30 days** (today and the 29 days before it). Older reports are **deleted permanently** by the app itself (it checks about once an hour while people use it), so the database stays small. History and the admin board only go back 30 days. To change the number, edit `KEEP_DAYS` in `web/src/lib/db.ts`.

@@ -1,5 +1,5 @@
 "use client";
-// In-page alarm + reminders. Used only when the WorkPing Chrome extension is NOT installed
+// In-page alarm + reminders (laptops without the extension, and phones while the WorkPing app is open). Used only when the WorkPing Chrome extension is NOT installed
 // (the extension does this better: it works even when this tab is closed).
 
 import { useEffect, useRef } from "react";
@@ -17,58 +17,91 @@ export function unlockAudio() {
   }
 }
 
-// A soft bell note: gentle start, long natural fade-out. Low notes only, so it always sounds calm.
-function bell(start: number, freq: number, dur: number, vol: number) {
+// THE WorkPing alarm (sound #11 on the sound test page): a clear two-tone chime (A5 then E6), 3 times.
+// The same sound for every employee and all 3 warnings. It repeats for 30 seconds, or until the employee
+// taps / clicks anywhere, presses a key, or the report is sent.
+export const ALARM_SECONDS = 30;
+const CYCLE = 3; // one chime pattern every 3 seconds -> 10 times in 30 seconds
+
+let nodes: OscillatorNode[] = [];
+let endTimer: ReturnType<typeof setTimeout> | null = null;
+const listeners = new Set<(playing: boolean) => void>();
+let playing = false;
+function setPlaying(v: boolean) {
+  playing = v;
+  listeners.forEach((f) => f(v));
+}
+/** Get told when the alarm starts / stops (for a "Stop alarm" button). Returns an unsubscribe function. */
+export function onAlarmChange(f: (playing: boolean) => void) {
+  listeners.add(f);
+  f(playing);
+  return () => void listeners.delete(f);
+}
+export const isAlarmPlaying = () => playing;
+
+function tone(start: number, freq: number, dur: number, vol: number) {
   if (!ctx) return;
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
   osc.type = "sine";
   osc.frequency.setValueAtTime(freq, start);
-  gain.gain.setValueAtTime(0.0001, start);
-  gain.gain.exponentialRampToValueAtTime(vol, start + 0.06);
-  gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+  gain.gain.setValueAtTime(0, start);
+  gain.gain.linearRampToValueAtTime(vol, start + 0.02);
+  gain.gain.setValueAtTime(vol, start + dur - 0.03);
+  gain.gain.linearRampToValueAtTime(0, start + dur);
   osc.connect(gain).connect(ctx.destination);
   osc.start(start);
-  osc.stop(start + dur + 0.02);
+  osc.stop(start + dur + 0.01);
+  nodes.push(osc);
 }
 
-/** Both styles are peaceful: soft = very quiet low bell, normal = calm ding-dong chime. */
-export type AlarmStyle = "soft" | "normal";
-export const ALARM_STYLES: { value: AlarmStyle; label: string; hint: string }[] = [
-  { value: "soft", label: "🌙 Soft", hint: "Very quiet bell" },
-  { value: "normal", label: "🔔 Normal", hint: "Calm chime" },
-];
-const STYLE_KEY = "wp-alarm-style";
-
-export function getAlarmStyle(): AlarmStyle {
-  try {
-    return localStorage.getItem(STYLE_KEY) === "soft" ? "soft" : "normal";
-  } catch {
-    return "normal";
+function chime(t0: number) {
+  for (let i = 0; i < 3; i++) {
+    tone(t0 + i * 0.9, 880, 0.22, 0.25);
+    tone(t0 + i * 0.9 + 0.25, 1320, 0.32, 0.25);
   }
 }
 
-export function setAlarmStyle(v: AlarmStyle) {
-  try {
-    localStorage.setItem(STYLE_KEY, v);
-  } catch {
-    /* storage blocked */
+/** Stop the alarm right away. */
+export function stopAlarm() {
+  for (const n of nodes) {
+    try {
+      n.stop();
+    } catch {
+      /* already stopped */
+    }
   }
+  nodes = [];
+  if (endTimer) clearTimeout(endTimer);
+  endTimer = null;
+  if (playing) setPlaying(false);
 }
 
-// Same notes as the Chrome extension, so the sound is the same everywhere.
-const NOTES: Record<AlarmStyle, { notes: number[]; gap: number; dur: number; vol: number }> = {
-  soft: { notes: [330, 392, 523], gap: 0.45, dur: 1.8, vol: 0.07 }, // E4 G4 C5
-  normal: { notes: [392, 523], gap: 0.5, dur: 1.6, vol: 0.13 }, // G4 C5
-};
-
-/** All 3 reminders play exactly the same calm sound (the level is ignored on purpose). */
-export function playAlarm(_level: number, style: AlarmStyle = getAlarmStyle()) {
+/** Play the alarm: the chime over and over for `seconds` (30 by default), until stopAlarm() is called. */
+export function playAlarm(seconds = ALARM_SECONDS) {
+  stopAlarm();
   unlockAudio();
   if (!ctx) return;
   const t0 = ctx.currentTime + 0.05;
-  const s = NOTES[style] ?? NOTES.normal;
-  s.notes.forEach((f, j) => bell(t0 + j * s.gap, f, s.dur, s.vol));
+  const times = Math.max(1, Math.round(seconds / CYCLE));
+  for (let i = 0; i < times; i++) chime(t0 + i * CYCLE);
+  setPlaying(true);
+  endTimer = setTimeout(stopAlarm, times * CYCLE * 1000);
+}
+
+/** Play the alarm and stop it as soon as the person taps, clicks or presses a key anywhere on the page. */
+export function playAlarmUntilTouched() {
+  playAlarm();
+  const off = () => {
+    stopAlarm();
+    window.removeEventListener("pointerdown", off, true);
+    window.removeEventListener("keydown", off, true);
+  };
+  // Wait a moment so the tap that may have caused this doesn't stop it straight away.
+  setTimeout(() => {
+    window.addEventListener("pointerdown", off, true);
+    window.addEventListener("keydown", off, true);
+  }, 300);
 }
 
 export type Schedule = ScheduleTimes;
@@ -82,10 +115,12 @@ function weekday(timezone: string) {
 
 /**
  * While this tab is open: at each report time, and then every 10 minutes (3 warnings in total),
- * play an alarm, show a desktop notification and blink the tab title – until the report is sent.
+ * play the alarm (30 s or until touched), show a notification and blink the tab title – until the report is sent.
  */
 export function useWebReminders(opts: {
   enabled: boolean;
+  /** false when this device already gets the same warning as a phone notification from the server (no double pop-up). */
+  osNotify?: boolean;
   schedule: Schedule | null;
   isSent: (slot: Slot) => boolean;
   onWarn: (slot: Slot, n: number) => void;
@@ -137,14 +172,14 @@ export function useWebReminders(opts: {
         const played = Number(localStorage.getItem(sk) || 0);
         if (played < WARN_COUNT) {
           localStorage.setItem(sk, String(played + 1));
-          playAlarm(due);
+          playAlarmUntilTouched();
         }
-        if ("Notification" in window && Notification.permission === "granted") {
+        if (latest.current.osNotify !== false && "Notification" in window && Notification.permission === "granted") {
           const n = new Notification(final ? `🔔 Last reminder – ${label} report` : `🔔 Reminder ${due} of ${WARN_COUNT} – ${label} report`, {
             body: `Your ${label} report is not sent yet. Click to write it now.`,
             requireInteraction: true,
             // A new tag for each warning, so warnings 2 and 3 show up again instead of quietly replacing the first.
-            // silent: only our own calm chime plays, never the computer's own (often sharp) notification sound.
+            // silent: only the WorkPing alarm plays, never the computer's own (often sharp) notification sound.
             tag: `workping-${slot}-${due}`,
             silent: true,
           });

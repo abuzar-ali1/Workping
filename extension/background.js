@@ -3,7 +3,8 @@
 // 2) Report reminders: at each report time it plays an alarm sound, shows a desktop notification
 //    and pops the report window up over whatever the employee is doing (any tab, any window).
 //    If the report is not sent, it warns again: exactly 3 warnings in total (10 minutes apart by default),
-//    each with one short, peaceful sound (soft or normal). After the 3rd warning there is no more sound. It stops as soon as that report is sent (or scheduled).
+//    each with the WorkPing alarm (a clear two-tone chime) ringing for 30 seconds or until the employee cancels it
+//    (clicks the notification or the report page). After the 3rd warning there are no more warnings or sounds. It stops as soon as that report is sent (or scheduled).
 // 3) Scheduled reports: sends a report the employee scheduled at its time, through their own WhatsApp Web.
 
 const DEFAULTS = {
@@ -11,7 +12,6 @@ const DEFAULTS = {
   openWindow: true,
   workDays: [1, 2, 3, 4, 5, 6], // Mon–Sat
   sound: true,
-  alarmStyle: "normal", // soft | normal (both quiet and low-pitched)
   warnCount: 3,
   warnGapMin: 10,
 };
@@ -42,7 +42,6 @@ async function getConfig() {
   const c = await chrome.storage.sync.get(DEFAULTS);
   c.appUrl = (c.appUrl || DEFAULTS.appUrl).replace(/\/+$/, "");
   c.warnCount = 3; // always exactly 3 warnings – never more
-  if (c.alarmStyle !== "soft") c.alarmStyle = "normal"; // the old "loud" style was removed
   c.warnGapMin = Math.min(30, Math.max(2, Number(c.warnGapMin) || 10));
   return c;
 }
@@ -163,6 +162,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return markDone(msg.payload);
       case "SCHEDULE_SYNC":
         return syncScheduled();
+      case "STOP_ALARM": // the employee tapped the warning / report page: cancel the alarm
+        stopSound();
+        return { ok: true };
       default:
         return { ok: false, code: "FAILED", error: "Unknown request." };
     }
@@ -294,7 +296,7 @@ function playReminderSound(slot, cfg) {
     if ((rem.sounds[slot] || 0) >= MAX_SOUNDS) return; // already played 3 times today: stay silent
     rem.sounds[slot] = (rem.sounds[slot] || 0) + 1;
     await saveState(rem);
-    await playSound(1, false, cfg.alarmStyle);
+    await playSound();
   }).catch(() => {});
   return soundLock;
 }
@@ -514,11 +516,11 @@ async function remind(slot, n, total, cfg, quiet = false, test = false) {
     contextMessage: "WorkPing",
     requireInteraction: true,
     priority: 2,
-    silent: true, // no system ding: only our own peaceful sound plays
+    silent: true, // no system ding: only the WorkPing alarm plays
     buttons: [{ title: "✍️ Write report now" }, { title: `⏰ Snooze ${Math.min(5, cfg.warnGapMin)} min` }],
   });
 
-  if (test) { if (cfg.sound) playSound(1, false, cfg.alarmStyle); }
+  if (test) { if (cfg.sound) playSound(); }
   else if (!quiet) await playReminderSound(slot, cfg);
   await openReportWindow(slot, n, total, cfg); // always pop up the report window
   await flashChrome();
@@ -567,8 +569,9 @@ async function ensureOffscreen() {
 
 // Chrome closes the hidden sound page after ~30 s of silence, so by the 2nd and 3rd warning (10 min later)
 // it is usually gone. Make sure it exists, and if the message still finds nobody, open it again and retry once.
-async function playSound(level, final, style) {
-  const msg = { target: "offscreen", type: "PLAY", level, final, style: style || "normal" };
+// Rings for 30 seconds (or until stopSound() – the employee cancelled it). Shorter for a preview.
+async function playSound(seconds = 30) {
+  const msg = { target: "offscreen", type: "PLAY", seconds };
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       await ensureOffscreen();
@@ -655,6 +658,11 @@ chrome.notifications.onButtonClicked.addListener(async (id, button) => {
   }
 });
 
+// Closing a reminder notification (its ✕) also cancels the alarm.
+chrome.notifications.onClosed.addListener((id, byUser) => {
+  if (byUser && id.startsWith("remind-")) stopSound();
+});
+
 chrome.windows.onRemoved.addListener(async (winId) => {
   const { popupWinId } = await chrome.storage.session.get("popupWinId");
   if (popupWinId === winId) chrome.storage.session.remove("popupWinId");
@@ -679,7 +687,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg?.type === "TEST_REMINDER") {
     getConfig().then((cfg) => remind(msg.slot || "START", msg.n || 1, cfg.warnCount, cfg, false, true));
   }
-  if (msg?.type === "PREVIEW_SOUND") playSound(1, false, msg.style);
+  if (msg?.type === "PREVIEW_SOUND") playSound(6);
+  if (msg?.type === "STOP_SOUND") stopSound();
   if (msg?.type === "RESCHEDULE") scheduleReminders();
   if (msg?.type === "WA_STATUS_FOR_POPUP") {
     waStatus().then(sendResponse);

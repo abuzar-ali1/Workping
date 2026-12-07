@@ -42,8 +42,11 @@ self.addEventListener("push", (event) => {
       badge: "/icons/badge-96.png",
       tag: data.tag || "workping",
       renotify: true, // ring again for the 2nd and 3rd warning
-      requireInteraction: !!data.final,
-      vibrate: [200, 100, 200],
+      requireInteraction: true, // stays on screen until the employee taps or dismisses it
+      silent: false,
+      // Websites can't play their own sound in a phone notification: the phone's notification sound plays,
+      // with this longer vibration. (The full 30-second alarm rings when the WorkPing app is open.)
+      vibrate: [500, 250, 500, 250, 500, 250, 800],
       data: { url: data.url || "/" },
     })
   );

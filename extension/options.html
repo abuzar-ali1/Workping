@@ -42,12 +42,10 @@
         </div>
       </div>
 
-      <label class="switch"><span><b>Alarm sound</b><small>One short, peaceful sound at each of the 3 warnings</small></span><input id="sound" type="checkbox" /></label>
-
-      <p class="muted" style="margin-top:10px">Alarm style <small>(click one to hear it)</small></p>
-      <div id="styles" class="styles">
-        <label><input type="radio" name="alarmStyle" value="soft" /><span><b>🌙 Soft</b><small>Very quiet, low bell</small></span></label>
-        <label><input type="radio" name="alarmStyle" value="normal" /><span><b>🔔 Normal</b><small>Calm, gentle chime</small></span></label>
+      <label class="switch"><span><b>Alarm sound</b><small>Rings for 30 seconds at each of the 3 warnings, until you click it away</small></span><input id="sound" type="checkbox" /></label>
+      <div class="actions" style="margin-top:8px">
+        <button id="preview">🔊 Hear the alarm</button>
+        <button id="stopSound">⏹ Stop sound</button>
       </div>
 
       <p class="muted" style="margin-top:8px">Work days</p>

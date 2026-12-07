@@ -54,3 +54,8 @@ export async function reportDone(slots: ("START" | "MID" | "END")[]) {
   if (!slots.length) return;
   await call("REPORT_DONE", { slots }, 3000);
 }
+
+/** Stop the extension's alarm sound (the employee tapped the warning or the report page). */
+export async function stopExtensionAlarm() {
+  await call("STOP_ALARM", null, 2000);
+}

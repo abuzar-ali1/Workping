@@ -1,58 +1,59 @@
-// Hidden page that plays the reminder sound (service workers cannot play sound).
-// The sound is generated, so no audio file is needed. It is always calm: low notes only
-// (nothing higher than C5), a soft fade-in and a slow fade-out, no beeps and no siren.
-// Two styles, chosen in the extension settings:
-//   soft   - very quiet, low bell notes
-//   normal - a calm, gentle ding-dong chime
-// All 3 reminders play exactly the same peaceful sound; there are only 3 reminders in total.
+// Hidden page that plays the reminder alarm (service workers cannot play sound).
+// The sound is generated, so no audio file is needed.
+// THE WorkPing alarm (sound #11): a clear two-tone chime (A5 then E6), 3 times, repeated every 3 seconds
+// for 30 seconds – or until the employee cancels it (clicks the notification or the report page, or sends).
+// The same sound for every employee and all 3 warnings; after the 3rd warning there is no more alarm.
+
+const ALARM_SECONDS = 30;
+const CYCLE = 3;
 
 let ctx = null;
 let nodes = [];
+let endTimer = null;
 
 function stop() {
   for (const n of nodes) {
     try { n.stop(); } catch { /* already stopped */ }
   }
   nodes = [];
+  clearTimeout(endTimer);
 }
 
-// A soft bell note: gentle start, long natural fade-out.
-function bell(start, freq, dur, vol) {
+function tone(start, freq, dur, vol) {
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
   osc.type = "sine";
   osc.frequency.setValueAtTime(freq, start);
-  gain.gain.setValueAtTime(0.0001, start);
-  gain.gain.exponentialRampToValueAtTime(vol, start + 0.06);
-  gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+  gain.gain.setValueAtTime(0, start);
+  gain.gain.linearRampToValueAtTime(vol, start + 0.02);
+  gain.gain.setValueAtTime(vol, start + dur - 0.03);
+  gain.gain.linearRampToValueAtTime(0, start + dur);
   osc.connect(gain).connect(ctx.destination);
   osc.start(start);
-  osc.stop(start + dur + 0.02);
+  osc.stop(start + dur + 0.01);
   nodes.push(osc);
 }
 
-const NOTES = {
-  // E4 - G4 - C5, slow and very quiet
-  soft: { notes: [330, 392, 523], gap: 0.45, dur: 1.8, vol: 0.07 },
-  // G4 - C5 ding-dong, calm
-  normal: { notes: [392, 523], gap: 0.5, dur: 1.6, vol: 0.13 },
-};
-
-// All 3 reminders play exactly the same sound: same notes, same volume, same length.
-function chime(t0, style) {
-  const s = NOTES[style] || NOTES.normal;
-  s.notes.forEach((f, j) => bell(t0 + j * s.gap, f, s.dur, s.vol));
+function chime(t0) {
+  for (let i = 0; i < 3; i++) {
+    tone(t0 + i * 0.9, 880, 0.22, 0.25);
+    tone(t0 + i * 0.9 + 0.25, 1320, 0.32, 0.25);
+  }
 }
 
-async function play(level, final, style) {
+// seconds: 30 for a real warning, a few seconds for the "hear it" preview.
+async function play(seconds) {
   stop();
   ctx = ctx || new AudioContext();
   if (ctx.state === "suspended") await ctx.resume();
-  chime(ctx.currentTime + 0.05, style);
+  const t0 = ctx.currentTime + 0.05;
+  const times = Math.max(1, Math.round(seconds / CYCLE));
+  for (let i = 0; i < times; i++) chime(t0 + i * CYCLE);
+  endTimer = setTimeout(stop, times * CYCLE * 1000);
 }
 
 chrome.runtime.onMessage.addListener((msg) => {
   if (msg?.target !== "offscreen") return;
-  if (msg.type === "PLAY") play(msg.level || 1, !!msg.final, msg.style || "normal");
+  if (msg.type === "PLAY") play(Number(msg.seconds) || ALARM_SECONDS);
   if (msg.type === "STOP") stop();
 });

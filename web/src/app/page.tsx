@@ -6,8 +6,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Header from "@/components/Header";
 import { AnimatedNumber, Dots, HeroBg, PageSkeleton, Skeleton, Spinner, SuccessCheck } from "@/components/ui";
 import { isOlderVersion, LATEST_EXTENSION } from "@/lib/version";
-import { checkWhatsApp, pingExtension, reportDone, sendViaExtension, syncScheduled } from "@/lib/extension";
-import { ALARM_STYLES, getAlarmStyle, playAlarm, setAlarmStyle, unlockAudio, useWebReminders, WARN_COUNT, type AlarmStyle } from "@/lib/alarm";
+import { checkWhatsApp, pingExtension, reportDone, sendViaExtension, syncScheduled, stopExtensionAlarm } from "@/lib/extension";
+import { ALARM_SECONDS, onAlarmChange, playAlarm, stopAlarm, unlockAudio, useWebReminders, WARN_COUNT } from "@/lib/alarm";
 import { buildWhatsAppMessage, nowInZone, openSlot, REMIND_KEY, slotWindows, to12h, toMinutes, type ScheduleTimes } from "@/lib/time";
 import { isMobile, usePushStatus } from "@/lib/push";
 
@@ -71,13 +71,8 @@ function ReportPage() {
   const paramSlot = params.get("slot");
   const warnParam = Number(params.get("warn") || 0);
   const [extVersion, setExtVersion] = useState("");
-  const [alarmStyle, setAlarmStyleState] = useState<AlarmStyle>("normal");
-  useEffect(() => setAlarmStyleState(getAlarmStyle()), []);
-  const pickAlarmStyle = (v: AlarmStyle) => {
-    setAlarmStyle(v);
-    setAlarmStyleState(v);
-    playAlarm(1, v);
-  };
+  const [alarmOn, setAlarmOn] = useState(false);
+  useEffect(() => onAlarmChange(setAlarmOn), []);
   const [savingAlarms, setSavingAlarms] = useState(false);
   const toggleAlarms = async () => {
     if (!user || savingAlarms) return;
@@ -171,15 +166,34 @@ function ReportPage() {
   }, [router, loadReports, refreshWa]);
 
 
+  // The employee cancelled the alarm: stop it here and in the Chrome extension.
+  const silenceAlarms = useCallback(() => {
+    stopAlarm();
+    void stopExtensionAlarm();
+  }, []);
+  // The extension opened this page for a warning while its alarm rings: any tap or key press here stops it.
+  useEffect(() => {
+    if (!alert || wa === "NO_EXTENSION" || wa === "CHECKING") return;
+    const off = () => void stopExtensionAlarm();
+    window.addEventListener("pointerdown", off, true);
+    window.addEventListener("keydown", off, true);
+    return () => {
+      window.removeEventListener("pointerdown", off, true);
+      window.removeEventListener("keydown", off, true);
+    };
+  }, [alert, wa]);
+
   const sentToday = useCallback((s: Slot) => reports.some((r) => r.slot === s && r.status === "SENT"), [reports]);
   const scheduledOf = useCallback((s: Slot) => reports.find((r) => r.slot === s && r.status === "SCHEDULED"), [reports]);
   // A scheduled report counts as handled: no more warnings for it.
   const handled = useCallback((s: Slot) => sentToday(s) || !!scheduledOf(s), [sentToday, scheduledOf]);
 
-  // Fallback reminders in this tab when the Chrome extension is not installed
-  // (not needed when this device already gets reminder notifications from the server).
+  // Reminders in this tab when the Chrome extension is not installed (laptops without it, and phones while
+  // the WorkPing app is open): the alarm sound + pop-up. A device that already gets the server's phone
+  // notification doesn't get a second notification from here, only the sound and pop-up.
   useWebReminders({
-    enabled: wa === "NO_EXTENSION" && !!user && user.remindersOn !== false && push.state !== "on",
+    enabled: wa === "NO_EXTENSION" && !!user && user.remindersOn !== false,
+    osNotify: push.state !== "on",
     schedule,
     isSent: handled,
     onWarn: (s, n) => {
@@ -485,7 +499,7 @@ function ReportPage() {
           <div className="card animate-fade-up border-2 border-amber-300 bg-amber-50 p-5">
             <p className="font-bold text-amber-900">🔄 Please update your WorkPing extension (you have v{extVersion}, the new one is v{LATEST_EXTENSION})</p>
             <p className="mt-1 text-sm text-amber-900/80">
-              The new version has a calm, peaceful reminder sound, the same for all 3 reminders, and stops after the 3rd. Your old version still plays the old alarm until you update.
+              The new version has the new alarm: the same sound for all 3 reminders, ringing for 30 seconds or until you click it away, and nothing after the 3rd. Your old version still plays the old sound until you update.
             </p>
             <ol className="mt-2 list-decimal space-y-0.5 pl-5 text-sm text-amber-900/90">
               <li>Click <b>Download update</b> and unzip it.</li>
@@ -499,7 +513,7 @@ function ReportPage() {
             </div>
           </div>
         )}
-        {alert && alert.slot === activeSlot && !handled(alert.slot) && user.remindersOn !== false && <WarningBanner alert={alert} onWrite={() => { setAlert(null); document.getElementById("raw")?.focus(); }} onClose={() => setAlert(null)} />}
+        {alert && alert.slot === activeSlot && !handled(alert.slot) && user.remindersOn !== false && <WarningBanner alert={alert} onWrite={() => { silenceAlarms(); setAlert(null); document.getElementById("raw")?.focus(); }} onClose={() => { silenceAlarms(); setAlert(null); }} />}
 
         {/* Timeline */}
         <section className="grid gap-3 sm:grid-cols-3">
@@ -790,29 +804,18 @@ function ReportPage() {
                   {(push.state === "unsupported" || push.state === "not-configured") && notifPerm === "default" && (
                     <button className="btn-secondary mt-2 w-full" onClick={enableNotifications}>🔔 Turn on alerts while this page is open</button>
                   )}
-                  <p className="mt-4 mb-1.5 text-xs font-semibold text-slate-500">Alarm style while WorkPing is open <span className="font-normal">(tap to hear it)</span></p>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {ALARM_STYLES.map((o) => (
-                      <button
-                        key={o.value}
-                        onClick={() => pickAlarmStyle(o.value)}
-                        aria-pressed={alarmStyle === o.value}
-                        className={`rounded-xl border px-1.5 py-2 text-center transition-all ${alarmStyle === o.value ? "border-emerald-500 bg-emerald-50 ring-2 ring-emerald-500/40" : "border-slate-200 hover:border-slate-300"}`}
-                      >
-                        <span className="block text-xs font-bold text-slate-800">{o.label}</span>
-                        <span className="block text-[10px] text-slate-500">{o.hint}</span>
-                      </button>
-                    ))}
-                  </div>
+                  <p className="mt-3 text-xs text-slate-500">While WorkPing is open, the alarm rings for {ALARM_SECONDS} seconds at each of the {WARN_COUNT} warnings. Tap anywhere to stop it.</p>
                 </>
               ) : (
                 <p className="text-sm text-slate-600">
-                  <span className="font-semibold text-emerald-700">✓ Alarms are on.</span> At {to12h(sched.startTime)}, {to12h(sched.midTime)} and {to12h(sched.endTime)} you&apos;ll get an alarm and a popup, even on another tab – with {WARN_COUNT} warnings until you send. Pick a <b>soft</b> or <b>normal</b> (both calm) sound in the extension settings.
+                  <span className="font-semibold text-emerald-700">✓ Alarms are on.</span> At {to12h(sched.startTime)}, {to12h(sched.midTime)} and {to12h(sched.endTime)} you&apos;ll get an alarm and a popup, even on another tab – with {WARN_COUNT} warnings until you send. The alarm rings for {ALARM_SECONDS} seconds, or until you click it away.
                 </p>
               )}
-              {user.remindersOn !== false && <button className="btn-secondary group mt-3 w-full text-xs" onClick={() => playAlarm(1, alarmStyle)}>
-                <span className="transition-transform group-hover:scale-125">🔊</span> Test alarm sound
-              </button>}
+              {user.remindersOn !== false && (
+                <button className="btn-secondary group mt-3 w-full text-xs" onClick={() => (alarmOn ? stopAlarm() : playAlarm())}>
+                  {alarmOn ? <>⏹ Stop alarm</> : <><span className="transition-transform group-hover:scale-125">🔊</span> Test alarm sound</>}
+                </button>
+              )}
             </div>
           </aside>
         </div>
