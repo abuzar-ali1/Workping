@@ -53,7 +53,7 @@ export default function PhoneSetup({ push }: { push: Push }) {
               <button className="btn-secondary py-1.5 text-xs" onClick={push.disable} disabled={push.busy}>Turn off</button>
             </div>
             {device.mobile && !device.ios && (
-              <details className="mt-3 rounded-lg bg-emerald-50 p-2.5 text-xs text-slate-700">
+              <details open className="mt-3 rounded-lg bg-emerald-50 p-2.5 text-xs text-slate-700">
                 <summary className="cursor-pointer font-semibold text-emerald-800">🔊 Hear the WorkPing alarm even when the app is closed</summary>
                 <ol className="mt-2 list-decimal space-y-1 pl-4">
                   <li>
@@ -66,11 +66,21 @@ export default function PhoneSetup({ push }: { push: Push }) {
                 <p className="mt-2 text-slate-500">Tapping or swiping the reminder stops the sound. The menus differ a little per phone brand.</p>
               </details>
             )}
+            {device.ios && (
+              <div className="mt-3 rounded-lg bg-slate-50 p-2.5 text-xs text-slate-700">
+                <p className="font-semibold text-slate-800">🔔 Reminder sound on iPhone</p>
+                <p className="mt-1">Reminders ring with your iPhone&apos;s notification sound, also when WorkPing is closed. To hear it, check:</p>
+                <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                  <li>Settings → Notifications → <b>WorkPing</b> → <b>Sounds</b> is on.</li>
+                  <li>The ring/silent switch is on ring, and no Focus / Do Not Disturb is on.</li>
+                </ul>
+              </div>
+            )}
           </>
         )}
         {push.state === "off" && (
           <>
-            <p className="mt-1 text-xs text-slate-600">Get a reminder at each report time – up to 3 times – even when WorkPing is closed. It uses your {device.mobile ? "phone's" : "computer's"} normal notification sound.</p>
+            <p className="mt-1 text-xs text-slate-600">Get a reminder at each report time – up to 3 times – even when WorkPing is closed. {device.mobile && !device.ios ? "After turning it on, you can set the WorkPing alarm as its sound." : `It uses your ${device.mobile ? "phone's" : "computer's"} normal notification sound.`}</p>
             <button className="btn-primary mt-2 w-full" onClick={push.enable} disabled={push.busy}>
               {push.busy ? <><Spinner /> Turning on…</> : "Turn on reminders"}
             </button>

@@ -204,7 +204,11 @@ WorkPing works as an app on phones; there's nothing to download from a store.
 - **Android (Chrome):** open the WorkPing address → log in → tap **Install** on the "Get the WorkPing app" card (or menu ⋮ → **Install app**). Open WorkPing from the home screen → **Turn on reminders** → **Allow**.
 - **iPhone (Safari, iOS 16.4 or newer):** open the address **in Safari** → tap **Share** □↑ → **Add to Home Screen** → **Add**. Open WorkPing **from the home screen icon** (reminders don't work inside Safari itself) → log in → **Turn on reminders** → **Allow**.
 - **Sending from a phone:** write → **Polish with AI** → **Send via WhatsApp** → WhatsApp opens with the report ready → pick your group → **Send** → back in WorkPing tap **✓ Yes, I sent it**. It still goes from the employee's own number.
-- Reminders use the phone's normal notification sound. Silent mode / Do Not Disturb mutes them, like any app.
+- **Reminder sound when WorkPing is closed:**
+  - **Android:** each employee can make reminders ring with the WorkPing alarm (5 s). On My Report → Reminders: *Download the WorkPing alarm* → tap *Send a test* → press and hold the reminder → Settings ⚙️ → **Sound** → *WorkPing alarm* (on some phones *+ Add* / *From files*). Tapping or swiping the reminder stops it.
+  - **iPhone:** reminders use the iPhone's own notification sound (Apple doesn't allow a custom sound for web apps). Settings → Notifications → WorkPing → Sounds must be on.
+  - Silent mode / Do Not Disturb mutes them, like any app. Reminders only arrive when Step 5b (Vercel keys + cron-job.org) is done.
+- **While WorkPing is open** on the phone, it plays the WorkPing alarm itself (5 s, tap to stop).
 
 ### Step 6 – Invite employees
 1. **Admin → Employees → Add employee.** Enter name, email, a starting password and the **exact** WhatsApp group name.
