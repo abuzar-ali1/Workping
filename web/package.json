@@ -20,6 +20,8 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
+    "@capacitor/core": "^9.1.0",
+    "@capacitor/push-notifications": "^9.0.2",
     "@prisma/client": "^6.19.3",
     "bcryptjs": "^3.0.2",
     "jose": "^6.1.0",

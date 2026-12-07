@@ -35,7 +35,7 @@ function message(slot: Slot, n: number) {
 
 export async function GET(req: Request) {
   if (!authorized(req)) return fail("Not allowed.", 401);
-  if (!pushConfigured()) return fail("VAPID keys are not set.", 503);
+  if (!pushConfigured()) return fail("Reminders are not set up: add the VAPID keys and/or FIREBASE_SERVICE_ACCOUNT.", 503);
   const dry = new URL(req.url).searchParams.get("dry") === "1";
 
   const s = await getSettings();

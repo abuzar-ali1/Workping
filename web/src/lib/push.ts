@@ -1,5 +1,7 @@
 "use client";
-// Client side of reminder notifications (Web Push) + "install the app" helpers.
+// Client side of reminder notifications + "install the app" helpers.
+// - In a browser / home-screen web app: Web Push.
+// - Inside the WorkPing Android app: Firebase push through the app (built-in alarm sound), turned on by itself.
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "./http";
 
@@ -22,10 +24,17 @@ export function isMobile() {
   return isIOS() || /Android|Mobi/i.test(navigator.userAgent);
 }
 
-/** True when WorkPing runs as an installed app (home-screen icon), not in a normal browser tab. */
+/** True inside the WorkPing Android app (not a browser). */
+export function isNativeApp() {
+  if (typeof window === "undefined") return false;
+  const cap = (window as Window & { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+  return !!cap?.isNativePlatform?.();
+}
+
+/** True when WorkPing runs as an installed app (home-screen icon or the Android app), not in a normal browser tab. */
 export function isInstalledApp() {
   if (typeof window === "undefined") return false;
-  return window.matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  return isNativeApp() || window.matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
 }
 
 function keyToBytes(base64: string) {
@@ -47,12 +56,88 @@ async function save(sub: PushSubscription) {
   return r.ok;
 }
 
+/* ---------- Android app (Firebase) ---------- */
+
+const TOKEN_KEY = "wp-app-push-token";
+
+// Ask the app for this phone's Firebase device token.
+async function appToken(): Promise<string> {
+  const { PushNotifications } = await import("@capacitor/push-notifications");
+  return new Promise<string>((resolve, reject) => {
+    let done = false;
+    const handles: { remove: () => Promise<void> }[] = [];
+    const finish = (fn: () => void) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      handles.forEach((h) => void h.remove());
+      fn();
+    };
+    const timer = setTimeout(() => finish(() => reject(new Error("timeout"))), 20000);
+    Promise.all([
+      PushNotifications.addListener("registration", (t) => finish(() => resolve(t.value))),
+      PushNotifications.addListener("registrationError", (e) => finish(() => reject(new Error(String(e.error))))),
+    ])
+      .then((h) => {
+        handles.push(...h);
+        if (done) h.forEach((x) => void x.remove());
+        return PushNotifications.register();
+      })
+      .catch((e) => finish(() => reject(e)));
+  });
+}
+
+/** Turn on reminders in the Android app: ask permission (once), get the device token, save it. */
+async function appEnable(ask: boolean): Promise<PushState> {
+  const { PushNotifications } = await import("@capacitor/push-notifications");
+  let perm = (await PushNotifications.checkPermissions()).receive;
+  if (perm !== "granted" && perm !== "denied" && ask) perm = (await PushNotifications.requestPermissions()).receive;
+  if (perm === "denied") return "denied";
+  if (perm !== "granted") return "off";
+  const token = await appToken();
+  const r = await apiFetch("/api/push/app", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }) });
+  if (!r.ok) throw new Error("save failed");
+  localStorage.setItem(TOKEN_KEY, token);
+  const data = await r.json().catch(() => ({}));
+  return data.serverReady === false ? "not-configured" : "on";
+}
+
+async function appDisable() {
+  const token = localStorage.getItem(TOKEN_KEY);
+  if (token) {
+    await apiFetch("/api/push/app", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }) });
+    localStorage.removeItem(TOKEN_KEY);
+  }
+  const { PushNotifications } = await import("@capacitor/push-notifications");
+  await PushNotifications.unregister().catch(() => {});
+}
+
+/** In the Android app: tapping a reminder opens its report. Call once per page load. */
+export async function listenForAppReminderTaps() {
+  if (!isNativeApp()) return;
+  const { PushNotifications } = await import("@capacitor/push-notifications");
+  await PushNotifications.addListener("pushNotificationActionPerformed", (a) => {
+    const url = (a.notification?.data as { url?: string } | undefined)?.url;
+    if (url && url.startsWith("/")) window.location.href = url;
+  });
+}
+
+/* ---------- Web Push + Android app ---------- */
+
 export function usePushStatus() {
   const [state, setState] = useState<PushState>("loading");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
   const refresh = useCallback(async () => {
+    if (isNativeApp()) {
+      // The Android app: turn reminders on by itself (asks "Allow notifications?" only the first time).
+      try {
+        return setState(await appEnable(true));
+      } catch {
+        return setState("off");
+      }
+    }
     if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
       return setState(isIOS() && !isInstalledApp() ? "ios-install" : "unsupported");
     }
@@ -80,6 +165,18 @@ export function usePushStatus() {
   const enable = useCallback(async () => {
     setBusy(true);
     setMessage("");
+    if (isNativeApp()) {
+      try {
+        const st = await appEnable(true);
+        setState(st);
+        if (st === "on") setMessage("Reminders are on for this phone ✓");
+      } catch {
+        setMessage("Could not turn on reminders. Check your internet and try again.");
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     try {
       const permission = await Notification.requestPermission();
       if (permission !== "granted") {
@@ -107,6 +204,11 @@ export function usePushStatus() {
     setBusy(true);
     setMessage("");
     try {
+      if (isNativeApp()) {
+        await appDisable();
+        setState("off");
+        return;
+      }
       const reg = await registration();
       const sub = await reg.pushManager.getSubscription();
       if (sub) {

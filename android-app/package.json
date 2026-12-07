@@ -1,0 +1,17 @@
+{
+  "name": "workping-android",
+  "private": true,
+  "version": "1.0.0",
+  "description": "WorkPing Android app: the WorkPing website with a built-in reminder alarm.",
+  "scripts": {
+    "sync": "node scripts/prepare.mjs && npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.1.0",
+    "@capacitor/core": "^9.1.0",
+    "@capacitor/push-notifications": "^9.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.1.0"
+  }
+}

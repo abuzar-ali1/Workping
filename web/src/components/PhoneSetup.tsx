@@ -2,19 +2,40 @@
 // Shown in the Reminders card when the Chrome extension is not installed on this device (phones, or a laptop without it):
 // 1) install WorkPing as an app, 2) turn on reminder notifications, 3) laptop hint about the extension.
 import { useEffect, useState } from "react";
-import { isIOS, isMobile, useInstallPrompt, type usePushStatus } from "@/lib/push";
+import { isIOS, isMobile, isNativeApp, useInstallPrompt, type usePushStatus } from "@/lib/push";
 import { Spinner } from "@/components/ui";
 
 type Push = ReturnType<typeof usePushStatus>;
 
 export default function PhoneSetup({ push }: { push: Push }) {
   const { canInstall, installed, install } = useInstallPrompt();
-  const [device, setDevice] = useState<{ mobile: boolean; ios: boolean } | null>(null);
-  useEffect(() => setDevice({ mobile: isMobile(), ios: isIOS() }), []);
+  const [device, setDevice] = useState<{ mobile: boolean; ios: boolean; app: boolean } | null>(null);
+  useEffect(() => setDevice({ mobile: isMobile(), ios: isIOS(), app: isNativeApp() }), []);
+  // The Android app (with the alarm built in) is offered once it has been built and put on the website.
+  const [apk, setApk] = useState(false);
+  useEffect(() => {
+    if (!device?.mobile || device.ios || device.app) return;
+    fetch("/WorkPing.apk", { method: "HEAD" }).then((r) => setApk(r.ok)).catch(() => {});
+  }, [device]);
   if (!device) return null;
 
   return (
     <div className="space-y-3">
+      {/* 0. Android: the real WorkPing app, with the alarm sound built in */}
+      {apk && (
+        <div className="rounded-xl border-2 border-emerald-400 bg-emerald-50 p-3">
+          <p className="text-sm font-bold text-emerald-900">⭐ Get the WorkPing Android app</p>
+          <p className="mt-1 text-xs text-emerald-900/80">Best for Android: reminders ring with the WorkPing alarm even when the app is closed. Nothing to set up.</p>
+          <a href="/WorkPing.apk" download="WorkPing.apk" className="btn-primary mt-2 w-full">Download the app</a>
+          <ol className="mt-2 list-decimal space-y-0.5 pl-4 text-xs text-emerald-900/90">
+            <li>Open the downloaded <b>WorkPing.apk</b>.</li>
+            <li>If asked, tap <b>Settings</b> → allow installing from this source → go back → <b>Install</b>.</li>
+            <li>If Play Protect warns, tap <b>More details</b> → <b>Install anyway</b>.</li>
+            <li>Open WorkPing, log in and tap <b>Allow</b> for notifications.</li>
+          </ol>
+        </div>
+      )}
+
       {/* 1. Install the app (phones) */}
       {device.mobile && !installed && (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3">
@@ -47,12 +68,15 @@ export default function PhoneSetup({ push }: { push: Push }) {
         {push.state === "loading" && <p className="mt-1 flex items-center gap-2 text-xs text-slate-500"><Spinner className="h-3 w-3" /> Checking…</p>}
         {push.state === "on" && (
           <>
-            <p className="mt-1 text-xs font-medium text-emerald-700">✓ On for this device. You&apos;ll get up to 3 reminders for each report, even when WorkPing is closed.</p>
+            <p className="mt-1 text-xs font-medium text-emerald-700">
+              ✓ On for this {device.app ? "phone" : "device"}. You&apos;ll get up to 3 reminders for each report, even when WorkPing is closed
+              {device.app ? ", with the WorkPing alarm sound." : "."}
+            </p>
             <div className="mt-2 grid grid-cols-2 gap-2">
               <button className="btn-secondary py-1.5 text-xs" onClick={push.test} disabled={push.busy}>Send a test</button>
               <button className="btn-secondary py-1.5 text-xs" onClick={push.disable} disabled={push.busy}>Turn off</button>
             </div>
-            {device.mobile && !device.ios && (
+            {device.mobile && !device.ios && !device.app && (
               <details open className="mt-3 rounded-lg bg-emerald-50 p-2.5 text-xs text-slate-700">
                 <summary className="cursor-pointer font-semibold text-emerald-800">🔊 Hear the WorkPing alarm even when the app is closed</summary>
                 <ol className="mt-2 list-decimal space-y-1 pl-4">
@@ -80,7 +104,7 @@ export default function PhoneSetup({ push }: { push: Push }) {
         )}
         {push.state === "off" && (
           <>
-            <p className="mt-1 text-xs text-slate-600">Get a reminder at each report time – up to 3 times – even when WorkPing is closed. {device.mobile && !device.ios ? "After turning it on, you can set the WorkPing alarm as its sound." : `It uses your ${device.mobile ? "phone's" : "computer's"} normal notification sound.`}</p>
+            <p className="mt-1 text-xs text-slate-600">Get a reminder at each report time – up to 3 times – even when WorkPing is closed. {device.app ? "Reminders ring with the WorkPing alarm, even when the app is closed." : device.mobile && !device.ios ? "After turning it on, you can set the WorkPing alarm as its sound." : `It uses your ${device.mobile ? "phone's" : "computer's"} normal notification sound.`}</p>
             <button className="btn-primary mt-2 w-full" onClick={push.enable} disabled={push.busy}>
               {push.busy ? <><Spinner /> Turning on…</> : "Turn on reminders"}
             </button>
@@ -91,7 +115,7 @@ export default function PhoneSetup({ push }: { push: Push }) {
         )}
         {push.state === "denied" && (
           <p className="mt-1 text-xs text-red-600">
-            Notifications are blocked for WorkPing. {device.ios ? "Open iPhone Settings → Notifications → WorkPing → Allow Notifications." : "Allow them in your browser's site settings (tap the lock icon next to the address), then reload."}
+            Notifications are blocked for WorkPing. {device.app ? "Open phone Settings → Apps → WorkPing → Notifications → turn them on, then reopen WorkPing." : device.ios ? "Open iPhone Settings → Notifications → WorkPing → Allow Notifications." : "Allow them in your browser's site settings (tap the lock icon next to the address), then reload."}
           </p>
         )}
         {push.state === "not-configured" && <p className="mt-1 text-xs text-amber-700">Reminder notifications are not set up on the server yet. Ask your admin to add the VAPID keys in Vercel and redeploy.</p>}

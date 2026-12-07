@@ -199,6 +199,10 @@ Vercel's free plan can't run a timer every few minutes, so a free service calls 
 3. URL: `https://<your-address>/api/cron/remind?key=<your CRON_SECRET>`; schedule: **every 5 minutes**. Save.
 4. It sends each employee up to **3 reminders, 10 minutes apart**, for a report they haven't sent yet (never on Sunday). Add `&dry=1` to the URL in a browser to see who would get one, without sending.
 
+### Android app (best for Android phones)
+A real WorkPing Android app with the alarm sound built in: reminders ring even when it is closed, with nothing to set up on the phone.
+Free, no Play Store: GitHub builds the APK and you share it (website link or WhatsApp). One-time setup: see **[android-app/README.md](android-app/README.md)**.
+
 ### Phones (iPhone and Android)
 WorkPing works as an app on phones; there's nothing to download from a store.
 - **Android (Chrome):** open the WorkPing address → log in → tap **Install** on the "Get the WorkPing app" card (or menu ⋮ → **Install app**). Open WorkPing from the home screen → **Turn on reminders** → **Allow**.
