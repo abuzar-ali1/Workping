@@ -70,7 +70,7 @@ export default function PhoneSetup({ push }: { push: Push }) {
             Notifications are blocked for WorkPing. {device.ios ? "Open iPhone Settings → Notifications → WorkPing → Allow Notifications." : "Allow them in your browser's site settings (tap the lock icon next to the address), then reload."}
           </p>
         )}
-        {push.state === "not-configured" && <p className="mt-1 text-xs text-amber-700">Reminder notifications are not set up on the server yet. Ask your admin.</p>}
+        {push.state === "not-configured" && <p className="mt-1 text-xs text-amber-700">Reminder notifications are not set up on the server yet. Ask your admin to add the VAPID keys in Vercel and redeploy.</p>}
         {push.state === "unsupported" && <p className="mt-1 text-xs text-slate-500">This browser can&apos;t show reminders. Use Chrome (Android/laptop) or Safari (iPhone).</p>}
         {push.message && <p className="mt-2 text-xs font-medium text-slate-700">{push.message}</p>}
       </div>

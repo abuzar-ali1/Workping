@@ -9,7 +9,7 @@ import { isOlderVersion, LATEST_EXTENSION } from "@/lib/version";
 import { checkWhatsApp, pingExtension, reportDone, sendViaExtension, syncScheduled } from "@/lib/extension";
 import { ALARM_STYLES, getAlarmStyle, playAlarm, setAlarmStyle, unlockAudio, useWebReminders, WARN_COUNT, type AlarmStyle } from "@/lib/alarm";
 import { buildWhatsAppMessage, nowInZone, openSlot, REMIND_KEY, slotWindows, to12h, toMinutes, type ScheduleTimes } from "@/lib/time";
-import { usePushStatus } from "@/lib/push";
+import { isMobile, usePushStatus } from "@/lib/push";
 
 type Slot = "START" | "MID" | "END";
 type User = { id: string; name: string; email: string; role: string; groupName: string; remindersOn?: boolean };
@@ -927,7 +927,8 @@ function WaBadge({ state }: { state: WaState }) {
     NOT_LOGGED_IN: ["WhatsApp Web: please log in", "bg-red-500/90 text-white"],
     LOGGED_IN: ["WhatsApp Web connected", "bg-white text-emerald-700 shadow-lg shadow-emerald-950/20"],
   };
-  const [text, cls] = map[state];
+  // Phones never have the extension: they send through the WhatsApp app instead, so don't show it as an error.
+  const [text, cls] = state === "NO_EXTENSION" && isMobile() ? ["Sends via the WhatsApp app", "bg-white/15 text-white ring-1 ring-white/20"] : map[state];
   return (
     <span key={state} className={`inline-flex animate-scale-in items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold backdrop-blur ${cls}`}>
       {state === "CHECKING" || state === "LOADING" ? (
