@@ -175,6 +175,10 @@ Always upload with `git push`. Never drag files onto the GitHub website, because
    | `DIRECT_URL` | the port-**5432** address from Step 1 |
    | `AUTH_SECRET` | a new random secret (see below) |
    | `GEMINI_API_KEY` | your Gemini key (or `ANTHROPIC_API_KEY` + `AI_PROVIDER` = `claude`) |
+   | `VAPID_PUBLIC_KEY` | copy from your `web\.env` (phone reminder notifications) |
+   | `VAPID_PRIVATE_KEY` | copy from your `web\.env` |
+   | `VAPID_SUBJECT` | `mailto:` + an email you check, e.g. `mailto:it@yourcompany.com` |
+   | `CRON_SECRET` | copy from your `web\.env` |
 
    Make a new random secret with:
    ```powershell
@@ -187,6 +191,20 @@ Always upload with `git push`. Never drag files onto the GitHub website, because
 1. Open `https://<your-address>/login` and log in with your admin account. Check **Admin → Settings** (company name, times).
 2. In your own WorkPing extension settings, change the address to the new one and click **Save**.
 3. Open `https://<your-address>/setup`. All the checks should turn green.
+
+### Step 5b – Turn on phone reminders (free timer)
+Vercel's free plan can't run a timer every few minutes, so a free service calls WorkPing instead:
+1. Run `npm run update-online-db` once (adds the phone-device tables online).
+2. Sign up at https://cron-job.org (free) → **Create cronjob**.
+3. URL: `https://<your-address>/api/cron/remind?key=<your CRON_SECRET>`; schedule: **every 5 minutes**. Save.
+4. It sends each employee up to **3 reminders, 10 minutes apart**, for a report they haven't sent yet (never on Sunday). Add `&dry=1` to the URL in a browser to see who would get one, without sending.
+
+### Phones (iPhone and Android)
+WorkPing works as an app on phones; there's nothing to download from a store.
+- **Android (Chrome):** open the WorkPing address → log in → tap **Install** on the "Get the WorkPing app" card (or menu ⋮ → **Install app**). Open WorkPing from the home screen → **Turn on reminders** → **Allow**.
+- **iPhone (Safari, iOS 16.4 or newer):** open the address **in Safari** → tap **Share** □↑ → **Add to Home Screen** → **Add**. Open WorkPing **from the home screen icon** (reminders don't work inside Safari itself) → log in → **Turn on reminders** → **Allow**.
+- **Sending from a phone:** write → **Polish with AI** → **Send via WhatsApp** → WhatsApp opens with the report ready → pick your group → **Send** → back in WorkPing tap **✓ Yes, I sent it**. It still goes from the employee's own number.
+- Reminders use the phone's normal notification sound. Silent mode / Do Not Disturb mutes them, like any app.
 
 ### Step 6 – Invite employees
 1. **Admin → Employees → Add employee.** Enter name, email, a starting password and the **exact** WhatsApp group name.

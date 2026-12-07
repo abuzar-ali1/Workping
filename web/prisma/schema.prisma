@@ -22,6 +22,33 @@ model User {
   remindersOn  Boolean  @default(true)            // the employee's own switch on My Report: false = no report alarms at all
   createdAt    DateTime @default(now())
   reports      Report[]
+  pushSubs     PushSub[]
+}
+
+// A phone/laptop that turned on WorkPing reminder notifications (Web Push).
+model PushSub {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  device    String   @default("")
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+// Which reminder notifications were already sent, so each warning (1, 2, 3) goes out only once per report per day.
+model PushLog {
+  id        String   @id @default(cuid())
+  userId    String
+  day       String
+  slot      String
+  n         Int
+  createdAt DateTime @default(now())
+
+  @@unique([userId, day, slot, n])
 }
 
 model Report {

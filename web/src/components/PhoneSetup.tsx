@@ -1,0 +1,86 @@
+"use client";
+// Shown in the Reminders card when the Chrome extension is not installed on this device (phones, or a laptop without it):
+// 1) install WorkPing as an app, 2) turn on reminder notifications, 3) laptop hint about the extension.
+import { useEffect, useState } from "react";
+import { isIOS, isMobile, useInstallPrompt, type usePushStatus } from "@/lib/push";
+import { Spinner } from "@/components/ui";
+
+type Push = ReturnType<typeof usePushStatus>;
+
+export default function PhoneSetup({ push }: { push: Push }) {
+  const { canInstall, installed, install } = useInstallPrompt();
+  const [device, setDevice] = useState<{ mobile: boolean; ios: boolean } | null>(null);
+  useEffect(() => setDevice({ mobile: isMobile(), ios: isIOS() }), []);
+  if (!device) return null;
+
+  return (
+    <div className="space-y-3">
+      {/* 1. Install the app (phones) */}
+      {device.mobile && !installed && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3">
+          <p className="text-sm font-bold text-emerald-900">📲 Get the WorkPing app</p>
+          {canInstall ? (
+            <>
+              <p className="mt-1 text-xs text-emerald-900/80">Add WorkPing to your home screen. It opens like a normal app.</p>
+              <button className="btn-primary mt-2 w-full" onClick={install}>Install app</button>
+            </>
+          ) : device.ios ? (
+            <ol className="mt-1 list-decimal space-y-0.5 pl-4 text-xs text-emerald-900/90">
+              <li>Open this page in <b>Safari</b>.</li>
+              <li>Tap the <b>Share</b> button <span aria-hidden>(□↑)</span> at the bottom.</li>
+              <li>Tap <b>Add to Home Screen</b> → <b>Add</b>.</li>
+              <li>Open WorkPing from the new icon and log in.</li>
+            </ol>
+          ) : (
+            <ol className="mt-1 list-decimal space-y-0.5 pl-4 text-xs text-emerald-900/90">
+              <li>Open this page in <b>Chrome</b>.</li>
+              <li>Tap the menu <b>⋮</b> (top right).</li>
+              <li>Tap <b>Install app</b> or <b>Add to Home screen</b>.</li>
+            </ol>
+          )}
+        </div>
+      )}
+
+      {/* 2. Reminder notifications */}
+      <div className="rounded-xl border border-slate-200 p-3">
+        <p className="text-sm font-bold text-slate-800">🔔 Reminder notifications</p>
+        {push.state === "loading" && <p className="mt-1 flex items-center gap-2 text-xs text-slate-500"><Spinner className="h-3 w-3" /> Checking…</p>}
+        {push.state === "on" && (
+          <>
+            <p className="mt-1 text-xs font-medium text-emerald-700">✓ On for this device. You&apos;ll get up to 3 reminders for each report, even when WorkPing is closed.</p>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <button className="btn-secondary py-1.5 text-xs" onClick={push.test} disabled={push.busy}>Send a test</button>
+              <button className="btn-secondary py-1.5 text-xs" onClick={push.disable} disabled={push.busy}>Turn off</button>
+            </div>
+          </>
+        )}
+        {push.state === "off" && (
+          <>
+            <p className="mt-1 text-xs text-slate-600">Get a reminder at each report time – up to 3 times – even when WorkPing is closed. It uses your {device.mobile ? "phone's" : "computer's"} normal notification sound.</p>
+            <button className="btn-primary mt-2 w-full" onClick={push.enable} disabled={push.busy}>
+              {push.busy ? <><Spinner /> Turning on…</> : "Turn on reminders"}
+            </button>
+          </>
+        )}
+        {push.state === "ios-install" && (
+          <p className="mt-1 text-xs text-slate-600">On iPhone, reminders work only in the WorkPing <b>app</b>. Add it to your Home Screen (steps above), open it from the icon, then turn reminders on there. Needs iOS 16.4 or newer.</p>
+        )}
+        {push.state === "denied" && (
+          <p className="mt-1 text-xs text-red-600">
+            Notifications are blocked for WorkPing. {device.ios ? "Open iPhone Settings → Notifications → WorkPing → Allow Notifications." : "Allow them in your browser's site settings (tap the lock icon next to the address), then reload."}
+          </p>
+        )}
+        {push.state === "not-configured" && <p className="mt-1 text-xs text-amber-700">Reminder notifications are not set up on the server yet. Ask your admin.</p>}
+        {push.state === "unsupported" && <p className="mt-1 text-xs text-slate-500">This browser can&apos;t show reminders. Use Chrome (Android/laptop) or Safari (iPhone).</p>}
+        {push.message && <p className="mt-2 text-xs font-medium text-slate-700">{push.message}</p>}
+      </div>
+
+      {/* 3. Laptop without the extension */}
+      {!device.mobile && (
+        <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600">
+          💻 On a laptop, install the <a href="/setup" className="font-semibold text-emerald-700 underline">WorkPing Chrome extension</a> to send reports automatically and get alarms over any tab.
+        </div>
+      )}
+    </div>
+  );
+}

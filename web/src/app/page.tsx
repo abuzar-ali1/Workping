@@ -1,13 +1,15 @@
 "use client";
 import { apiFetch } from "@/lib/http";
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import PhoneSetup from "@/components/PhoneSetup";
 import { useRouter, useSearchParams } from "next/navigation";
 import Header from "@/components/Header";
 import { AnimatedNumber, Dots, HeroBg, PageSkeleton, Skeleton, Spinner, SuccessCheck } from "@/components/ui";
 import { isOlderVersion, LATEST_EXTENSION } from "@/lib/version";
 import { checkWhatsApp, pingExtension, reportDone, sendViaExtension, syncScheduled } from "@/lib/extension";
 import { ALARM_STYLES, getAlarmStyle, playAlarm, setAlarmStyle, unlockAudio, useWebReminders, WARN_COUNT, type AlarmStyle } from "@/lib/alarm";
-import { nowInZone, openSlot, REMIND_KEY, slotWindows, to12h, toMinutes, type ScheduleTimes } from "@/lib/time";
+import { buildWhatsAppMessage, nowInZone, openSlot, REMIND_KEY, slotWindows, to12h, toMinutes, type ScheduleTimes } from "@/lib/time";
+import { usePushStatus } from "@/lib/push";
 
 type Slot = "START" | "MID" | "END";
 type User = { id: string; name: string; email: string; role: string; groupName: string; remindersOn?: boolean };
@@ -16,7 +18,8 @@ type Report = {
   createdAt: string; sentAt: string | null; scheduledFor: string | null;
 };
 type WaState = "CHECKING" | "NO_EXTENSION" | "NOT_OPEN" | "LOADING" | "NOT_LOGGED_IN" | "LOGGED_IN";
-type Step = "write" | "polishing" | "preview" | "sending" | "done";
+// "confirm" = WhatsApp was opened with the report (phone / no extension); waiting for "Did you send it?"
+type Step = "write" | "polishing" | "preview" | "sending" | "confirm" | "done";
 
 const SLOTS: { id: Slot; label: string; short: string; emoji: string; key: "startTime" | "midTime" | "endTime"; prompt: string }[] = [
   { id: "START", label: "Morning report", short: "Morning", emoji: "🌅", key: "startTime", prompt: "What will you work on today?" },
@@ -112,6 +115,9 @@ function ReportPage() {
   const [sendAt, setSendAt] = useState("");
   const [doneTitle, setDoneTitle] = useState("Report sent!");
   const [autoSendSetting, setAutoSendSetting] = useState(true);
+  // Phone / no-extension sending: the report saved when WhatsApp was opened, keyed by its exact text.
+  const linkReport = useRef<{ text: string; id: Promise<string | null> } | null>(null);
+  const push = usePushStatus();
 
   const sched = schedule ?? DEFAULT_SCHEDULE;
   // Only the report whose time window is open right now can be written (null = all closed, e.g. at night).
@@ -170,9 +176,10 @@ function ReportPage() {
   // A scheduled report counts as handled: no more warnings for it.
   const handled = useCallback((s: Slot) => sentToday(s) || !!scheduledOf(s), [sentToday, scheduledOf]);
 
-  // Fallback reminders in this tab when the Chrome extension is not installed.
+  // Fallback reminders in this tab when the Chrome extension is not installed
+  // (not needed when this device already gets reminder notifications from the server).
   useWebReminders({
-    enabled: wa === "NO_EXTENSION" && !!user && user.remindersOn !== false,
+    enabled: wa === "NO_EXTENSION" && !!user && user.remindersOn !== false && push.state !== "on",
     schedule,
     isSent: handled,
     onWarn: (s, n) => {
@@ -288,6 +295,56 @@ function ReportPage() {
     await deliver(data.id, data.message, data.groupName, data.autoSend, activeSlot);
   }
 
+  // ---- Phone / no extension: open WhatsApp with the report written, then ask "Did you send it?" ----
+
+  // Called when the "Send via WhatsApp" link is tapped. The link itself opens WhatsApp (it must be a direct tap
+  // for phones to allow it); here we only save the report in the background.
+  function openedWhatsApp() {
+    if (!activeSlot) return;
+    if (!linkReport.current || linkReport.current.text !== polished) {
+      const body = JSON.stringify({ slot: activeSlot, rawText: raw, polishedText: polished });
+      const id = apiFetch("/api/reports", { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true })
+        .then(async (r) => {
+          const data = await r.json().catch(() => ({}));
+          if (!r.ok) {
+            setError(data.error || "Could not save the report.");
+            setStep("preview");
+            return null;
+          }
+          return data.id as string;
+        });
+      linkReport.current = { text: polished, id };
+    }
+    setError("");
+    setNotice("");
+    setStep("confirm");
+  }
+
+  async function confirmSentByLink() {
+    const id = await linkReport.current?.id;
+    if (!id || !activeSlot) return;
+    setStep("sending");
+    const r = await apiFetch(`/api/reports/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: "SENT" }),
+    });
+    if (!r.ok) {
+      setError((await r.json().catch(() => ({}))).error || "Could not mark it as sent.");
+      setStep("confirm");
+      return;
+    }
+    reportDone([activeSlot]);
+    if (alert?.slot === activeSlot) setAlert(null);
+    linkReport.current = null;
+    setDoneTitle("Report sent!");
+    setNotice(`Great – your report is marked as sent to "${user?.groupName}".`);
+    setRaw("");
+    setPolished("");
+    setStep("done");
+    loadReports();
+  }
+
   // Save the report now; the employee's Chrome extension sends it at the chosen time.
   async function scheduleReport() {
     if (!user || !composeSlot || !sendAt) return;
@@ -394,7 +451,13 @@ function ReportPage() {
   const win = current ? slotWindows(sched)[current.id] : null;
   const nextOpen = timeline.find((t) => t.state === "upcoming");
   const busy = step === "polishing" || step === "sending";
-  const stepIndex = step === "write" || step === "polishing" ? 0 : step === "preview" || step === "sending" ? 1 : 2;
+  const stepIndex = step === "write" || step === "polishing" ? 0 : step === "done" ? 2 : 1;
+  // No extension on this device (phones, or a laptop without it): send through the WhatsApp app instead.
+  const viaLink = wa === "NO_EXTENSION";
+  const waLink =
+    composeSlot && polished.trim()
+      ? `https://wa.me/?text=${encodeURIComponent(buildWhatsAppMessage({ slot: composeSlot, day: nowInZone(sched.timezone).day, body: polished }))}`
+      : "";
 
   return (
     <>
@@ -568,7 +631,7 @@ function ReportPage() {
                 </div>
               )}
 
-              {(step === "preview" || step === "sending") && (
+              {(step === "preview" || step === "sending" || step === "confirm") && (
                 <div className="mt-5 animate-fade-up">
                   <label className="label flex items-center gap-2" htmlFor="polished">
                     <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-700">✨ AI</span>
@@ -580,10 +643,23 @@ function ReportPage() {
                       className="input min-h-40 resize-y border-transparent bg-white text-[15px] leading-relaxed shadow-sm"
                       value={polished}
                       onChange={(e) => { setPolished(e.target.value); setPendingId(null); }}
-                      disabled={step === "sending"}
+                      disabled={step === "sending" || step === "confirm"}
                     />
                   </div>
-                  {!pendingId && win && (
+                  {step === "confirm" ? (
+                    <div className="mt-4 animate-pop rounded-2xl border-2 border-emerald-300 bg-emerald-50 p-4 text-center">
+                      <p className="text-base font-bold text-emerald-900">Did you send it in WhatsApp?</p>
+                      <p className="mt-1 text-sm text-emerald-800/80">
+                        In WhatsApp, pick the group <b>“{user.groupName}”</b>, then tap <b>Send</b>. Come back here when it’s sent.
+                      </p>
+                      <div className="mt-4 grid gap-2 sm:grid-cols-2">
+                        <button className="btn-primary py-3 text-base" onClick={confirmSentByLink}>✓ Yes, I sent it</button>
+                        <a className="btn-secondary py-3 text-base" href={waLink} target="_blank" rel="noopener noreferrer" onClick={openedWhatsApp}>↗ Open WhatsApp again</a>
+                      </div>
+                      <button className="mt-3 text-sm font-semibold text-slate-500 underline-offset-2 hover:underline" onClick={() => setStep("preview")}>✏️ Edit the report</button>
+                    </div>
+                  ) : null}
+                  {!pendingId && win && step !== "confirm" && (
                     <div className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-3">
                       <div className="inline-flex rounded-xl bg-white p-1 text-sm font-semibold ring-1 ring-slate-200">
                         <button
@@ -619,23 +695,33 @@ function ReportPage() {
                         </label>
                       )}
                       {scheduling && wa === "NO_EXTENSION" && (
-                        <p className="w-full text-xs text-red-600">Scheduling needs the WorkPing Chrome extension. <a href="/setup" className="font-semibold underline">Install it</a></p>
+                        <p className="w-full text-xs text-red-600">Scheduling works only on a laptop with the WorkPing Chrome extension. <a href="/setup" className="font-semibold underline">How to set it up</a></p>
                       )}
                     </div>
                   )}
-                  <div className="mt-4 flex flex-wrap justify-end gap-2">
+                  {step !== "confirm" && <div className="mt-4 flex flex-wrap justify-end gap-2">
                     <button className="btn-secondary" onClick={polish} disabled={step === "sending"}>↻ Polish again</button>
                     {pendingId && <button className="btn-secondary" onClick={() => copyText(pendingMessage)}>📋 Copy text</button>}
                     {scheduling ? (
                       <button className="btn-primary px-5" onClick={scheduleReport} disabled={step === "sending" || !polished.trim() || !sendAt || wa === "NO_EXTENSION"}>
                         {step === "sending" ? <><Spinner /> Scheduling…</> : <>⏰ Schedule for {sendAt ? to12h(sendAt) : "…"}</>}
                       </button>
+                    ) : viaLink && !pendingId ? (
+                      <a
+                        className={`btn-primary w-full px-5 py-3 text-base sm:w-auto ${step === "sending" || !polished.trim() ? "pointer-events-none opacity-50" : ""}`}
+                        href={waLink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={openedWhatsApp}
+                      >
+                        <WhatsAppIcon /> Send via WhatsApp
+                      </a>
                     ) : (
                       <button className="btn-primary px-5" onClick={send} disabled={step === "sending" || !polished.trim()}>
                         {step === "sending" ? <><Spinner /> Sending via WhatsApp…</> : pendingId ? "↻ Try again" : <>Send to “{user.groupName}” →</>}
                       </button>
                     )}
-                  </div>
+                  </div>}
                 </div>
               )}
 
@@ -700,16 +786,11 @@ function ReportPage() {
                 <div className="space-y-2"><Skeleton className="h-3 w-full" /><Skeleton className="h-3 w-5/6" /><Skeleton className="h-3 w-2/3" /></div>
               ) : wa === "NO_EXTENSION" ? (
                 <>
-                  <p className="text-sm text-slate-600">
-                    Install the WorkPing Chrome extension for alarms that pop up over any tab. Until then, alarms work only while this tab is open.
-                  </p>
-                  <a href="/setup" className="btn-primary mt-3 w-full">Install the extension →</a>
-                  {notifPerm === "default" && (
-                    <button className="btn-secondary mt-2 w-full" onClick={enableNotifications}>🔔 Turn on desktop alerts</button>
+                  <PhoneSetup push={push} />
+                  {(push.state === "unsupported" || push.state === "not-configured") && notifPerm === "default" && (
+                    <button className="btn-secondary mt-2 w-full" onClick={enableNotifications}>🔔 Turn on alerts while this page is open</button>
                   )}
-                  {notifPerm === "denied" && <p className="mt-2 text-xs text-red-600">Notifications are blocked for this site. Allow them in Chrome&apos;s site settings.</p>}
-                  {notifPerm === "granted" && <p className="mt-2 text-xs font-medium text-emerald-700">✓ Desktop alerts are on</p>}
-                  <p className="mt-4 mb-1.5 text-xs font-semibold text-slate-500">Alarm style <span className="font-normal">(click to hear it)</span></p>
+                  <p className="mt-4 mb-1.5 text-xs font-semibold text-slate-500">Alarm style while WorkPing is open <span className="font-normal">(tap to hear it)</span></p>
                   <div className="grid grid-cols-2 gap-1.5">
                     {ALARM_STYLES.map((o) => (
                       <button
@@ -737,6 +818,14 @@ function ReportPage() {
         </div>
       </main>
     </>
+  );
+}
+
+function WhatsAppIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5 fill-current">
+      <path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2c-1.5 0-3-.4-4.3-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.7.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3Z" />
+    </svg>
   );
 }
 
