@@ -143,7 +143,10 @@ export function useWebReminders(opts: {
           const n = new Notification(final ? `🔔 Last reminder – ${label} report` : `🔔 Reminder ${due} of ${WARN_COUNT} – ${label} report`, {
             body: `Your ${label} report is not sent yet. Click to write it now.`,
             requireInteraction: true,
-            tag: `workping-${slot}`,
+            // A new tag for each warning, so warnings 2 and 3 show up again instead of quietly replacing the first.
+            // silent: only our own calm chime plays, never the computer's own (often sharp) notification sound.
+            tag: `workping-${slot}-${due}`,
+            silent: true,
           });
           n.onclick = () => {
             window.focus();

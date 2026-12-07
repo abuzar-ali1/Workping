@@ -565,12 +565,19 @@ async function ensureOffscreen() {
   await creatingOffscreen;
 }
 
+// Chrome closes the hidden sound page after ~30 s of silence, so by the 2nd and 3rd warning (10 min later)
+// it is usually gone. Make sure it exists, and if the message still finds nobody, open it again and retry once.
 async function playSound(level, final, style) {
-  try {
-    await ensureOffscreen();
-    await chrome.runtime.sendMessage({ target: "offscreen", type: "PLAY", level, final, style: style || "normal" });
-  } catch {
-    /* sound is best-effort */
+  const msg = { target: "offscreen", type: "PLAY", level, final, style: style || "normal" };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await ensureOffscreen();
+      await chrome.runtime.sendMessage(msg);
+      return;
+    } catch {
+      await chrome.offscreen.closeDocument().catch(() => {}); // half-closed page: start fresh
+      await sleep(300);
+    }
   }
 }
 
