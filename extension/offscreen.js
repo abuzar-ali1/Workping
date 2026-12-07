@@ -1,11 +1,11 @@
 // Hidden page that plays the reminder alarm (service workers cannot play sound).
 // The sound is generated, so no audio file is needed.
-// THE WorkPing alarm (sound #11): a clear two-tone chime (A5 then E6), 3 times, repeated every 3 seconds
-// for 30 seconds – or until the employee cancels it (clicks the notification or the report page, or sends).
+// THE WorkPing alarm (sound #11): a clear two-tone chime (A5 then E6), 3 times, repeated every 2.5 seconds
+// for 5 seconds – or until the employee cancels it (clicks the notification or the report page, or sends).
 // The same sound for every employee and all 3 warnings; after the 3rd warning there is no more alarm.
 
-const ALARM_SECONDS = 30;
-const CYCLE = 3;
+const ALARM_SECONDS = 5;
+const CYCLE = 2.5; // the chime twice -> about 5 seconds
 
 let ctx = null;
 let nodes = [];
@@ -41,7 +41,7 @@ function chime(t0) {
   }
 }
 
-// seconds: 30 for a real warning, a few seconds for the "hear it" preview.
+// seconds: how long to ring (5 for a warning).
 async function play(seconds) {
   stop();
   ctx = ctx || new AudioContext();

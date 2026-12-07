@@ -52,6 +52,20 @@ export default function PhoneSetup({ push }: { push: Push }) {
               <button className="btn-secondary py-1.5 text-xs" onClick={push.test} disabled={push.busy}>Send a test</button>
               <button className="btn-secondary py-1.5 text-xs" onClick={push.disable} disabled={push.busy}>Turn off</button>
             </div>
+            {device.mobile && !device.ios && (
+              <details className="mt-3 rounded-lg bg-emerald-50 p-2.5 text-xs text-slate-700">
+                <summary className="cursor-pointer font-semibold text-emerald-800">🔊 Hear the WorkPing alarm even when the app is closed</summary>
+                <ol className="mt-2 list-decimal space-y-1 pl-4">
+                  <li>
+                    <a href="/workping-alarm.wav" download="WorkPing alarm.wav" className="font-semibold text-emerald-700 underline">Download the WorkPing alarm</a> (5 seconds).
+                  </li>
+                  <li>Tap <b>Send a test</b>. When the reminder appears, press and hold it → <b>Settings</b> (⚙️).</li>
+                  <li>Tap <b>Sound</b> → choose <b>WorkPing alarm</b> (on some phones: <b>+ Add</b> / <b>From files</b> → Downloads).</li>
+                  <li>Make sure it is set to <b>Alerting</b> (not Silent).</li>
+                </ol>
+                <p className="mt-2 text-slate-500">Tapping or swiping the reminder stops the sound. The menus differ a little per phone brand.</p>
+              </details>
+            )}
           </>
         )}
         {push.state === "off" && (

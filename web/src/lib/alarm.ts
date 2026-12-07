@@ -18,10 +18,10 @@ export function unlockAudio() {
 }
 
 // THE WorkPing alarm (sound #11 on the sound test page): a clear two-tone chime (A5 then E6), 3 times.
-// The same sound for every employee and all 3 warnings. It repeats for 30 seconds, or until the employee
+// The same sound for every employee and all 3 warnings. It rings for 5 seconds, or until the employee
 // taps / clicks anywhere, presses a key, or the report is sent.
-export const ALARM_SECONDS = 30;
-const CYCLE = 3; // one chime pattern every 3 seconds -> 10 times in 30 seconds
+export const ALARM_SECONDS = 5;
+const CYCLE = 2.5; // the chime pattern twice -> about 5 seconds
 
 let nodes: OscillatorNode[] = [];
 let endTimer: ReturnType<typeof setTimeout> | null = null;
@@ -77,7 +77,7 @@ export function stopAlarm() {
   if (playing) setPlaying(false);
 }
 
-/** Play the alarm: the chime over and over for `seconds` (30 by default), until stopAlarm() is called. */
+/** Play the alarm: the chime over and over for `seconds` (5 by default), until stopAlarm() is called. */
 export function playAlarm(seconds = ALARM_SECONDS) {
   stopAlarm();
   unlockAudio();
@@ -115,7 +115,7 @@ function weekday(timezone: string) {
 
 /**
  * While this tab is open: at each report time, and then every 10 minutes (3 warnings in total),
- * play the alarm (30 s or until touched), show a notification and blink the tab title – until the report is sent.
+ * play the alarm (5 s or until touched), show a notification and blink the tab title – until the report is sent.
  */
 export function useWebReminders(opts: {
   enabled: boolean;

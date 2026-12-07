@@ -1,6 +1,6 @@
 /** The newest WorkPing extension version (keep in sync with extension/manifest.json).
  *  Older extensions are asked to update: on the report page, and (from v1.5.0) by the extension itself. */
-export const LATEST_EXTENSION = "1.7.0";
+export const LATEST_EXTENSION = "1.7.1";
 
 /** true when version a is older than version b (e.g. "1.2.0" < "1.5.0"). */
 export function isOlderVersion(a: string, b: string) {

@@ -3,7 +3,7 @@
 // 2) Report reminders: at each report time it plays an alarm sound, shows a desktop notification
 //    and pops the report window up over whatever the employee is doing (any tab, any window).
 //    If the report is not sent, it warns again: exactly 3 warnings in total (10 minutes apart by default),
-//    each with the WorkPing alarm (a clear two-tone chime) ringing for 30 seconds or until the employee cancels it
+//    each with the WorkPing alarm (a clear two-tone chime) ringing for 5 seconds or until the employee cancels it
 //    (clicks the notification or the report page). After the 3rd warning there are no more warnings or sounds. It stops as soon as that report is sent (or scheduled).
 // 3) Scheduled reports: sends a report the employee scheduled at its time, through their own WhatsApp Web.
 
@@ -569,8 +569,8 @@ async function ensureOffscreen() {
 
 // Chrome closes the hidden sound page after ~30 s of silence, so by the 2nd and 3rd warning (10 min later)
 // it is usually gone. Make sure it exists, and if the message still finds nobody, open it again and retry once.
-// Rings for 30 seconds (or until stopSound() – the employee cancelled it). Shorter for a preview.
-async function playSound(seconds = 30) {
+// Rings for 5 seconds (or until stopSound() – the employee cancelled it). Shorter for a preview.
+async function playSound(seconds = 5) {
   const msg = { target: "offscreen", type: "PLAY", seconds };
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
@@ -687,7 +687,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg?.type === "TEST_REMINDER") {
     getConfig().then((cfg) => remind(msg.slot || "START", msg.n || 1, cfg.warnCount, cfg, false, true));
   }
-  if (msg?.type === "PREVIEW_SOUND") playSound(6);
+  if (msg?.type === "PREVIEW_SOUND") playSound(5);
   if (msg?.type === "STOP_SOUND") stopSound();
   if (msg?.type === "RESCHEDULE") scheduleReminders();
   if (msg?.type === "WA_STATUS_FOR_POPUP") {

@@ -499,7 +499,7 @@ function ReportPage() {
           <div className="card animate-fade-up border-2 border-amber-300 bg-amber-50 p-5">
             <p className="font-bold text-amber-900">🔄 Please update your WorkPing extension (you have v{extVersion}, the new one is v{LATEST_EXTENSION})</p>
             <p className="mt-1 text-sm text-amber-900/80">
-              The new version has the new alarm: the same sound for all 3 reminders, ringing for 30 seconds or until you click it away, and nothing after the 3rd. Your old version still plays the old sound until you update.
+              The new version has the new alarm: the same sound for all 3 reminders, ringing for 5 seconds or until you click it away, and nothing after the 3rd. Your old version still plays the old sound until you update.
             </p>
             <ol className="mt-2 list-decimal space-y-0.5 pl-5 text-sm text-amber-900/90">
               <li>Click <b>Download update</b> and unzip it.</li>
