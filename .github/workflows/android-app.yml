@@ -83,9 +83,13 @@ jobs:
 
       - name: Put the APK on the website
         run: |
+          # Start from a clean copy of the latest main (the build changed some generated files), then add only the APK.
+          cp web/public/WorkPing.apk "$RUNNER_TEMP/WorkPing.apk"
+          git fetch --depth=1 origin main
+          git checkout -f -B publish FETCH_HEAD
+          cp "$RUNNER_TEMP/WorkPing.apk" web/public/WorkPing.apk
           git config user.name "WorkPing build"
           git config user.email "actions@users.noreply.github.com"
           git add web/public/WorkPing.apk
           git commit -m "Android app build ${{ github.run_number }}" || exit 0
-          git pull --rebase origin main
-          git push origin HEAD:main
+          git push origin HEAD:main || { echo "::error::Could not save the APK to the website. GitHub → Settings → Actions → General → Workflow permissions → choose 'Read and write permissions' → Save, then run again."; exit 1; }
