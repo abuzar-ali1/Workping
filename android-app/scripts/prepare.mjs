@@ -3,9 +3,20 @@
 //   WORKPING_URL=https://your-workping.vercel.app  (GitHub: Settings → Secrets and variables → Actions → Variables)
 import fs from "node:fs";
 
-const url = (process.env.WORKPING_URL || "").trim().replace(/\/+$/, "");
-if (!/^https:\/\/[^/]+$/.test(url)) {
-  console.error("Set WORKPING_URL to your live WorkPing address, e.g. https://your-workping.vercel.app");
+// Accepts "https://x.vercel.app", "x.vercel.app", "https://x.vercel.app/login/" ... and keeps only https://x.vercel.app
+let raw = (process.env.WORKPING_URL || "").trim().replace(/^["']|["']$/g, "");
+if (raw && !/^https?:\/\//i.test(raw)) raw = "https://" + raw;
+let url = "";
+try {
+  const u = new URL(raw);
+  if (u.protocol === "http:") u.protocol = "https:"; // the live site always has https
+  if (u.protocol === "https:" && u.hostname.includes(".")) url = u.origin;
+} catch {
+  /* not an address */
+}
+if (!url) {
+  // "::error::" makes GitHub show this message on the run's summary page.
+  console.log(`::error::WORKPING_URL is "${raw || "(empty)"}". Set it (GitHub → Settings → Secrets and variables → Actions → Variables) to your live WorkPing address, e.g. https://your-workping.vercel.app`);
   process.exit(1);
 }
 
