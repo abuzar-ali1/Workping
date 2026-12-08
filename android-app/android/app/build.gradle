@@ -14,8 +14,8 @@ android {
         applicationId "com.workping.app"
         minSdkVersion rootProject.ext.minSdkVersion
         // Each online build gets a higher number, so a new APK installs over the old one.
-        versionCode((System.getenv("BUILD_NUMBER") ?: "1").toInteger())
-        versionName "1.0." + (System.getenv("BUILD_NUMBER") ?: "1")
+        versionCode = (System.getenv("BUILD_NUMBER") ?: "1").toInteger()
+        versionName = "1.0." + (System.getenv("BUILD_NUMBER") ?: "1")
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -29,17 +29,17 @@ android {
     signingConfigs {
         workping {
             if (ks && file(ks).exists()) {
-                storeFile file(ks)
-                storeType "pkcs12"
-                storePassword System.getenv("KEYSTORE_PASSWORD")
-                keyAlias "workping"
-                keyPassword System.getenv("KEYSTORE_PASSWORD")
+                storeFile = file(ks)
+                storeType = "pkcs12"
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = "workping"
+                keyPassword = System.getenv("KEYSTORE_PASSWORD")
             }
         }
     }
     buildTypes {
         release {
-            signingConfig (ks && file(ks).exists()) ? signingConfigs.workping : signingConfigs.debug
+            signingConfig = (ks && file(ks).exists()) ? signingConfigs.workping : signingConfigs.debug
             minifyEnabled false // small app; avoids shrinking away plugin code
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
