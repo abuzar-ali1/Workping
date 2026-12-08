@@ -112,10 +112,23 @@ async function appDisable() {
   await PushNotifications.unregister().catch(() => {});
 }
 
-/** In the Android app: tapping a reminder opens its report. Call once per page load. */
+/** Sent on window when a reminder arrives while the Android app is open: detail = { url, title }. */
+export const APP_REMINDER_EVENT = "workping-app-reminder";
+
+/**
+ * In the Android app: a reminder that arrives while WorkPing is open plays the WorkPing alarm here
+ * (Android itself only plays it when the app is closed), and tapping a reminder opens its report.
+ * Call once per page load.
+ */
 export async function listenForAppReminderTaps() {
   if (!isNativeApp()) return;
   const { PushNotifications } = await import("@capacitor/push-notifications");
+  const { playAlarmUntilTouched } = await import("./alarm");
+  await PushNotifications.addListener("pushNotificationReceived", (n) => {
+    playAlarmUntilTouched();
+    const data = (n.data ?? {}) as { url?: string };
+    window.dispatchEvent(new CustomEvent(APP_REMINDER_EVENT, { detail: { url: data.url || "/", title: n.title || "" } }));
+  });
   await PushNotifications.addListener("pushNotificationActionPerformed", (a) => {
     const url = (a.notification?.data as { url?: string } | undefined)?.url;
     if (url && url.startsWith("/")) window.location.href = url;
@@ -230,7 +243,11 @@ export function usePushStatus() {
     setMessage("");
     const r = await apiFetch("/api/push/test", { method: "POST" });
     const data = await r.json().catch(() => ({}));
-    setMessage(r.ok ? "Test reminder sent – it should appear in a few seconds." : data.error || "Could not send a test reminder.");
+    setMessage(
+      r.ok
+        ? `Test reminder sent to: ${(data.devices as string[] | undefined)?.join(", ") || "this device"}. It should ring in a few seconds.`
+        : data.error || "Could not send a test reminder."
+    );
     setBusy(false);
   }, []);
 

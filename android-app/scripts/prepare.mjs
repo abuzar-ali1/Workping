@@ -34,8 +34,9 @@ const config = {
   },
   plugins: {
     PushNotifications: {
-      // When WorkPing is open, still show the reminder (with the alarm sound).
-      presentationOptions: ["sound", "alert"],
+      // While WorkPing is open, the website itself plays the WorkPing alarm and shows the warning,
+      // so Android must not show its own notification (it would use the phone's normal sound).
+      presentationOptions: [],
     },
   },
 };

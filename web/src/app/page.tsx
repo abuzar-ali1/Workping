@@ -9,7 +9,7 @@ import { isOlderVersion, LATEST_EXTENSION } from "@/lib/version";
 import { checkWhatsApp, pingExtension, reportDone, sendViaExtension, syncScheduled, stopExtensionAlarm } from "@/lib/extension";
 import { ALARM_SECONDS, onAlarmChange, playAlarm, stopAlarm, unlockAudio, useWebReminders, WARN_COUNT } from "@/lib/alarm";
 import { buildWhatsAppMessage, nowInZone, openSlot, REMIND_KEY, slotWindows, to12h, toMinutes, type ScheduleTimes } from "@/lib/time";
-import { isMobile, usePushStatus } from "@/lib/push";
+import { APP_REMINDER_EVENT, isMobile, usePushStatus } from "@/lib/push";
 
 type Slot = "START" | "MID" | "END";
 type User = { id: string; name: string; email: string; role: string; groupName: string; remindersOn?: boolean };
@@ -165,6 +165,19 @@ function ReportPage() {
     };
   }, [router, loadReports, refreshWa]);
 
+
+  // Android app: a reminder arrived while WorkPing is open (the alarm is already ringing): show its warning.
+  useEffect(() => {
+    const onReminder = (e: Event) => {
+      const url = (e as CustomEvent<{ url: string }>).detail?.url || "/";
+      const q = new URL(url, window.location.origin).searchParams;
+      const slot = q.get("slot");
+      const n = Number(q.get("warn") || 0);
+      if (slot && ["START", "MID", "END"].includes(slot) && n > 0) setAlert({ slot: slot as Slot, n, of: Number(q.get("of") || WARN_COUNT) });
+    };
+    window.addEventListener(APP_REMINDER_EVENT, onReminder);
+    return () => window.removeEventListener(APP_REMINDER_EVENT, onReminder);
+  }, []);
 
   // The employee cancelled the alarm: stop it here and in the Chrome extension.
   const silenceAlarms = useCallback(() => {
