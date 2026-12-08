@@ -37,7 +37,7 @@ jobs:
 
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
           cache-dependency-path: android-app/package-lock.json
 
@@ -52,7 +52,7 @@ jobs:
           WORKPING_URL: ${{ vars.WORKPING_URL }}
         run: |
           npm ci || { echo "::error::Installing the app's tools failed (npm ci). Send this log to Claude."; exit 1; }
-          npm run sync
+          npm run sync || { echo "::error::Preparing the Android project (cap sync) failed. Open this step's log and send the red lines to Claude."; exit 1; }
 
       - name: Add Firebase settings and the signing key
         working-directory: android-app
