@@ -14,40 +14,44 @@ type AutoSendPlugin = {
   lastResult(): Promise<Partial<Result>>;
 };
 
-let plugin: Promise<AutoSendPlugin | null> | null = null;
+let plugin: AutoSendPlugin | null = null;
 
 /** The helper's bridge, or null in a browser / in an older app that doesn't have it yet. */
-function getPlugin() {
-  if (!plugin) {
-    plugin = (async () => {
-      if (!isNativeApp()) return null;
-      const { Capacitor, registerPlugin } = await import("@capacitor/core");
-      if (!Capacitor.isPluginAvailable("AutoSend")) return null;
-      return registerPlugin<AutoSendPlugin>("AutoSend");
-    })().catch(() => null);
+async function getPlugin() {
+  if (plugin) return plugin;
+  if (!isNativeApp()) return null;
+  try {
+    const { Capacitor, registerPlugin } = await import("@capacitor/core");
+    if (!Capacitor.isPluginAvailable("AutoSend")) return null;
+    plugin = registerPlugin<AutoSendPlugin>("AutoSend");
+    return plugin;
+  } catch {
+    return null;
   }
-  return plugin;
 }
 
 export type AutoSendState =
   | { kind: "loading" }
-  | { kind: "none" } // browser, iPhone, or an app without the helper
-  | { kind: "no-whatsapp" }
-  | { kind: "off" }
-  | { kind: "on" };
+  | { kind: "none" } // browser or iPhone: auto-send can't work here
+  | { kind: "old-app" } // the Android app is from before auto-send
+  | { kind: "error"; detail: string }
+  | { kind: "no-whatsapp"; build: number }
+  | { kind: "off"; build: number }
+  | { kind: "on"; build: number };
 
 /** Whether this phone can send automatically. Re-checks when the person comes back from Settings. */
 export function useAutoSend() {
   const [state, setState] = useState<AutoSendState>({ kind: "loading" });
 
   const refresh = useCallback(async () => {
+    if (!isNativeApp()) return setState({ kind: "none" });
     const p = await getPlugin();
-    if (!p) return setState({ kind: "none" });
+    if (!p) return setState({ kind: "old-app" });
     try {
       const s = await p.status();
-      setState({ kind: !s.whatsapp ? "no-whatsapp" : s.enabled ? "on" : "off" });
-    } catch {
-      setState({ kind: "none" });
+      setState({ kind: !s.whatsapp ? "no-whatsapp" : s.enabled ? "on" : "off", build: s.build });
+    } catch (e) {
+      setState({ kind: "error", detail: e instanceof Error ? e.message : String(e) });
     }
   }, []);
 

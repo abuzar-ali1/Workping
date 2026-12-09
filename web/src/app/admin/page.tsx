@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Header from "@/components/Header";
 import HistoryView from "@/components/HistoryView";
+import { AppNotices } from "@/components/AppExtras";
 import { AnimatedNumber, HeroBg, PageSkeleton, Skeleton, Spinner } from "@/components/ui";
 
 type User = { id: string; name: string; email: string; role: string; groupName: string; active: boolean };
@@ -59,6 +60,7 @@ export default function AdminPage() {
         </div>
       </div>
       <main className="relative mx-auto -mt-14 max-w-5xl px-4 pb-10">
+        <AppNotices />
         <div className="mb-5 animate-fade-up [animation-delay:200ms]">
           <div className="relative grid w-full grid-cols-4 md:inline-grid md:w-auto rounded-2xl bg-white/95 p-1.5 shadow-lg shadow-emerald-950/10 ring-1 ring-slate-200 backdrop-blur">
             <span

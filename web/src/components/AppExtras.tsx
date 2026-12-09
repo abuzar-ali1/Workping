@@ -1,7 +1,7 @@
 "use client";
 // Extras that show only inside the WorkPing Android app: "New version available" and the auto-send setup card.
 import { useState } from "react";
-import { useAppUpdate, type useAutoSend } from "@/lib/autosend";
+import { useAppUpdate, useAutoSend } from "@/lib/autosend";
 
 export function UpdateBanner() {
   const update = useAppUpdate();
@@ -18,6 +18,27 @@ export function UpdateBanner() {
       </span>
       <span className="font-bold">→</span>
     </a>
+  );
+}
+
+/** In the Android app: one line saying whether auto-send works on this phone, and why not. */
+export function AutoSendStatus({ auto }: { auto: ReturnType<typeof useAutoSend> }) {
+  const s = auto.state;
+  if (s.kind === "loading" || s.kind === "none" || s.kind === "off") return null; // "off" shows the big card instead
+  const build = "build" in s ? ` · app build ${s.build}` : "";
+  const [tone, text] =
+    s.kind === "on"
+      ? ["border-emerald-200 bg-emerald-50 text-emerald-900", "⚡ Auto-send is on: reports go to WhatsApp by themselves."]
+      : s.kind === "no-whatsapp"
+        ? ["border-red-200 bg-red-50 text-red-900", "⚡ Auto-send: WhatsApp isn't found on this phone. Install WhatsApp (or WhatsApp Business)."]
+        : s.kind === "old-app"
+          ? ["border-red-200 bg-red-50 text-red-900", "⚡ Auto-send isn't in this app yet. Download the newest app from /WorkPing.apk and choose Update."]
+          : ["border-red-200 bg-red-50 text-red-900", `⚡ Auto-send problem: ${s.detail}`];
+  return (
+    <p className={`animate-fade-in rounded-xl border px-3 py-2 text-sm ${tone}`}>
+      {text}
+      <span className="text-xs opacity-60">{build}</span>
+    </p>
   );
 }
 
@@ -56,6 +77,18 @@ export function AutoSendCard({ auto }: { auto: ReturnType<typeof useAutoSend> })
       <p className="mt-3 text-xs text-amber-900/70">
         It only works for a few seconds while you send a report, and never reads your chats. If it ever can’t send, WhatsApp stays open so you can tap Send yourself.
       </p>
+    </div>
+  );
+}
+
+/** All the app notices in one place (used on pages that don't send reports themselves, like Admin). */
+export function AppNotices() {
+  const auto = useAutoSend();
+  return (
+    <div className="mb-5 space-y-3 empty:hidden">
+      <UpdateBanner />
+      <AutoSendCard auto={auto} />
+      <AutoSendStatus auto={auto} />
     </div>
   );
 }

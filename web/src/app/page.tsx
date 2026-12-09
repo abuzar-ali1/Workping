@@ -11,7 +11,7 @@ import { ALARM_SECONDS, onAlarmChange, playAlarm, stopAlarm, unlockAudio, useWeb
 import { buildWhatsAppMessage, nowInZone, openSlot, REMIND_KEY, slotWindows, to12h, toMinutes, type ScheduleTimes } from "@/lib/time";
 import { APP_REMINDER_EVENT, isMobile, usePushStatus } from "@/lib/push";
 import { autoSend, autoSendProblem, useAutoSend } from "@/lib/autosend";
-import { AutoSendCard, UpdateBanner } from "@/components/AppExtras";
+import { AutoSendCard, AutoSendStatus, UpdateBanner } from "@/components/AppExtras";
 
 type Slot = "START" | "MID" | "END";
 type User = { id: string; name: string; email: string; role: string; groupName: string; remindersOn?: boolean };
@@ -542,6 +542,7 @@ function ReportPage() {
       <main className="relative mx-auto -mt-14 max-w-5xl space-y-5 px-4 pb-10">
         <UpdateBanner />
         <AutoSendCard auto={auto} />
+        <AutoSendStatus auto={auto} />
         {extVersion && isOlderVersion(extVersion, LATEST_EXTENSION) && (
           <div className="card animate-fade-up border-2 border-amber-300 bg-amber-50 p-5">
             <p className="font-bold text-amber-900">🔄 Please update your WorkPing extension (you have v{extVersion}, the new one is v{LATEST_EXTENSION})</p>
