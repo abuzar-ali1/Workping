@@ -72,7 +72,14 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew testReleaseUnitTest --no-daemon || { echo "::error::The auto-send helper's tests failed (app/src/test). Open this step's log and send the red lines to Claude."; exit 1; }
+          if ! ./gradlew testDebugUnitTest --no-daemon > "$RUNNER_TEMP/test.log" 2>&1; then
+            cat "$RUNNER_TEMP/test.log"
+            # Show the important lines on the run's summary page too.
+            grep -E "error:|FAILED|What went wrong|Exception|expected" -A2 "$RUNNER_TEMP/test.log" | head -40 | while IFS= read -r line; do echo "::error::$line"; done
+            echo "::error::The auto-send helper's tests failed (app/src/test). Send these red lines to Claude."
+            exit 1
+          fi
+          tail -5 "$RUNNER_TEMP/test.log"
           ./gradlew assembleRelease --no-daemon || { echo "::error::Building the APK failed. Open this step's log and send the red lines to Claude."; exit 1; }
           cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/web/public/WorkPing.apk"
           rm -f "$RUNNER_TEMP/workping.p12" app/google-services.json
