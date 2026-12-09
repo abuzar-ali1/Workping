@@ -1,0 +1,194 @@
+package com.workping.app.autosend;
+
+import android.accessibilityservice.AccessibilityService;
+import android.content.Intent;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The WorkPing auto-send helper (Settings → Accessibility → WorkPing).
+ * It does NOTHING until the WorkPing app asks it to send one report; then, for at most ~25 seconds,
+ * it looks at WhatsApp's screen and taps: search → group → Send. Then it goes quiet again.
+ * It never reads chats or other apps.
+ */
+public class WaSendService extends AccessibilityService {
+
+    public interface Done {
+        void finished(boolean sent, String reason);
+    }
+
+    private static WaSendService running;
+    private static Job job;
+
+    private static final class Job {
+        final SendPlanner planner;
+        final SendConfig cfg;
+        final Done done;
+        boolean sawWhatsApp;
+        Job(SendPlanner planner, SendConfig cfg, Done done) {
+            this.planner = planner;
+            this.cfg = cfg;
+            this.done = done;
+        }
+    }
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable tick = this::tick;
+
+    /** True when the person has turned the helper on (and Android is running it). */
+    public static boolean isOn() {
+        return running != null;
+    }
+
+    /** Starts one send. Call right before opening WhatsApp. Returns false if the helper is off. */
+    public static boolean start(SendConfig cfg, String group, String message, Done done) {
+        WaSendService s = running;
+        if (s == null) return false;
+        if (job != null) job.done.finished(false, "replaced");
+        job = new Job(new SendPlanner(cfg, group, message, System.currentTimeMillis()), cfg, done);
+        s.handler.removeCallbacks(s.tick);
+        s.handler.postDelayed(s.tick, 700);
+        return true;
+    }
+
+    /** Drops the current send without reporting back. */
+    public static void cancel() {
+        job = null;
+    }
+
+    @Override
+    protected void onServiceConnected() {
+        running = this;
+    }
+
+    @Override
+    public boolean onUnbind(Intent intent) {
+        if (running == this) running = null;
+        finish(false, "helper-turned-off", false);
+        return super.onUnbind(intent);
+    }
+
+    @Override
+    public void onDestroy() {
+        if (running == this) running = null;
+        super.onDestroy();
+    }
+
+    @Override
+    public void onInterrupt() {}
+
+    @Override
+    public void onAccessibilityEvent(AccessibilityEvent event) {
+        if (job == null) return; // not sending: ignore everything
+        // Let the screen settle a moment before deciding.
+        handler.removeCallbacks(tick);
+        handler.postDelayed(tick, 250);
+    }
+
+    private void tick() {
+        Job j = job;
+        if (j == null) return;
+        handler.removeCallbacks(tick);
+
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        String pkg = root != null && root.getPackageName() != null ? root.getPackageName().toString() : "";
+        boolean inWhatsApp = j.cfg.packages.contains(pkg);
+
+        SendPlanner.Step step;
+        if (inWhatsApp) {
+            j.sawWhatsApp = true;
+            step = j.planner.next(new Node(root, null), System.currentTimeMillis());
+        } else if (j.sawWhatsApp && j.planner.pressedSend()) {
+            // WhatsApp closed itself after sending (some versions go straight back to WorkPing).
+            step = new SendPlanner.Step(SendPlanner.Kind.SENT, null, null);
+        } else if (j.sawWhatsApp && getPackageName().equals(pkg)) {
+            step = new SendPlanner.Step(SendPlanner.Kind.FAILED, null, "cancelled");
+        } else {
+            step = j.planner.next(null, System.currentTimeMillis()); // WhatsApp still opening (checks the time limit)
+        }
+
+        switch (step.kind) {
+            case CLICK:
+                ((Node) step.node).info.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                break;
+            case SET_TEXT: {
+                Bundle args = new Bundle();
+                args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, step.text);
+                AccessibilityNodeInfo f = ((Node) step.node).info;
+                f.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
+                f.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+                break;
+            }
+            case SENT:
+                finish(true, null, true);
+                return;
+            case FAILED:
+                finish(false, step.text, false);
+                return;
+            default:
+                break;
+        }
+        handler.postDelayed(tick, 600); // look again even if WhatsApp sends no new screen event
+    }
+
+    private void finish(boolean sent, String reason, boolean backToWorkPing) {
+        Job j = job;
+        job = null;
+        handler.removeCallbacks(tick);
+        if (j == null) return;
+        if (backToWorkPing) {
+            Intent back = getPackageManager().getLaunchIntentForPackage(getPackageName());
+            if (back != null) {
+                back.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+                handler.postDelayed(() -> startActivity(back), 600);
+            }
+        }
+        // On a failure WhatsApp stays open with the report, so the person can finish with 2 taps.
+        j.done.finished(sent, reason);
+    }
+
+    /** Android's screen item, seen through the WaNode interface the planner understands. */
+    private static final class Node implements WaNode {
+        final AccessibilityNodeInfo info;
+        final Node parent;
+        private List<Node> kids;
+
+        Node(AccessibilityNodeInfo info, Node parent) {
+            this.info = info;
+            this.parent = parent;
+        }
+
+        @Override public String id() {
+            String id = info.getViewIdResourceName();
+            return id == null ? "" : id;
+        }
+        @Override public String text() {
+            if (android.os.Build.VERSION.SDK_INT >= 26 && info.isShowingHintText()) return "";
+            CharSequence t = info.getText();
+            return t == null ? "" : t.toString();
+        }
+        @Override public String desc() {
+            CharSequence d = info.getContentDescription();
+            return d == null ? "" : d.toString();
+        }
+        @Override public boolean clickable() { return info.isClickable(); }
+        @Override public boolean editable() { return info.isEditable(); }
+        @Override public boolean visible() { return info.isVisibleToUser(); }
+        @Override public WaNode parent() { return parent; }
+        @Override public List<? extends WaNode> children() {
+            if (kids == null) {
+                kids = new ArrayList<>();
+                for (int i = 0; i < info.getChildCount(); i++) {
+                    AccessibilityNodeInfo c = info.getChild(i);
+                    if (c != null) kids.add(new Node(c, this));
+                }
+            }
+            return kids;
+        }
+    }
+}

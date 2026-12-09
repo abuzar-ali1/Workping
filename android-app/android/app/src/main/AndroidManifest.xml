@@ -35,6 +35,20 @@
             android:name="com.google.firebase.messaging.default_notification_color"
             android:resource="@color/workping_green" />
 
+        <!-- The WhatsApp auto-send helper. Only works while WorkPing is sending a report (see autosend/WaSendService.java). -->
+        <service
+            android:name=".autosend.WaSendService"
+            android:label="@string/autosend_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/autosend_service" />
+        </service>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -45,6 +59,12 @@
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
     </application>
+
+    <!-- To check that WhatsApp is installed and open it for auto-send. -->
+    <queries>
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
+    </queries>
 
     <!-- Permissions -->
 

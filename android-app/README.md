@@ -74,6 +74,25 @@ On the phone:
 
 Tapping a reminder opens that report. Tapping or swiping it stops the sound.
 
+## Auto-send (WorkPing sends to WhatsApp by itself)
+
+Each employee turns it on **once**: open the WorkPing app → the yellow card **"Turn on auto-send"** →
+**Open settings** → **Installed apps** (or **Downloaded apps**) → **WorkPing auto-send** → **On** → **Allow**.
+
+- If it's greyed out or says **"Restricted setting"** (Android 13+ for apps not from the Play Store):
+  App info → **⋮** (top right) → **Allow restricted settings** → then turn it on. The card's
+  "It's greyed out" button walks them through it.
+- Then **Send** in WorkPing opens WhatsApp, searches the group, taps it and presses Send, and comes back
+  with "Report sent!". It only acts while a report is being sent, and never reads chats.
+- **Safety:** it only presses Send when the open chat's name is exactly the group's name and the message box
+  holds the report. Anything unexpected (group not found, other chat, other text typed) → it stops,
+  WhatsApp stays open, and WorkPing asks "Did you send it?" (the normal 2 taps).
+- **If a WhatsApp update breaks it:** change the names in `web/src/lib/autosend-config.ts` and redeploy the
+  website — phones pick it up without a new APK. Bigger changes: fix `android-app/android/app/src/main/java/com/workping/app/autosend/`,
+  push, and GitHub builds a new APK; the app shows **"New version of the WorkPing app"** to everyone.
+- The helper's logic is tested on every build (`app/src/test/.../SendPlannerTest.java`).
+- iPhone: Apple doesn't allow this, so iPhones keep "Send via WhatsApp" (2 taps).
+
 ## Updating the app
 Only needed when something in `android-app/` changes: push the change, GitHub builds a new APK by itself
 and puts it on the website. Employees download it and tap **Install** (it installs over the old one; they stay logged in).

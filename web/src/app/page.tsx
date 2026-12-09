@@ -10,6 +10,8 @@ import { checkWhatsApp, pingExtension, reportDone, sendViaExtension, syncSchedul
 import { ALARM_SECONDS, onAlarmChange, playAlarm, stopAlarm, unlockAudio, useWebReminders, WARN_COUNT } from "@/lib/alarm";
 import { buildWhatsAppMessage, nowInZone, openSlot, REMIND_KEY, slotWindows, to12h, toMinutes, type ScheduleTimes } from "@/lib/time";
 import { APP_REMINDER_EVENT, isMobile, usePushStatus } from "@/lib/push";
+import { autoSend, autoSendProblem, useAutoSend } from "@/lib/autosend";
+import { AutoSendCard, UpdateBanner } from "@/components/AppExtras";
 
 type Slot = "START" | "MID" | "END";
 type User = { id: string; name: string; email: string; role: string; groupName: string; remindersOn?: boolean };
@@ -113,6 +115,8 @@ function ReportPage() {
   // Phone / no-extension sending: the report saved when WhatsApp was opened, keyed by its exact text.
   const linkReport = useRef<{ text: string; id: Promise<string | null> } | null>(null);
   const push = usePushStatus();
+  const auto = useAutoSend(); // Android app: send through WhatsApp by itself
+  const [autoProblem, setAutoProblem] = useState("");
 
   const sched = schedule ?? DEFAULT_SCHEDULE;
   // Only the report whose time window is open right now can be written (null = all closed, e.g. at night).
@@ -328,6 +332,15 @@ function ReportPage() {
   // for phones to allow it); here we only save the report in the background.
   function openedWhatsApp() {
     if (!activeSlot) return;
+    saveLinkReport();
+    setAutoProblem("");
+    setError("");
+    setNotice("");
+    setStep("confirm");
+  }
+
+  // Saves the report (once per exact text) before it goes out through the WhatsApp app.
+  function saveLinkReport() {
     if (!linkReport.current || linkReport.current.text !== polished) {
       const body = JSON.stringify({ slot: activeSlot, rawText: raw, polishedText: polished });
       const id = apiFetch("/api/reports", { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true })
@@ -342,9 +355,28 @@ function ReportPage() {
         });
       linkReport.current = { text: polished, id };
     }
+    return linkReport.current.id;
+  }
+
+  // Android app with auto-send on: WorkPing opens WhatsApp, picks the group and presses Send by itself.
+  // If anything looks different, it stops and WhatsApp stays open, so the person finishes with 2 taps.
+  async function sendAutomatically() {
+    if (!activeSlot || !composeSlot || !user) return;
     setError("");
     setNotice("");
+    setAutoProblem("");
+    setStep("sending");
+    const id = await saveLinkReport();
+    if (!id) return; // couldn't save: the error is already shown
+    const message = buildWhatsAppMessage({ slot: composeSlot, day: nowInZone(sched.timezone).day, body: polished });
+    const r = await autoSend(message, user.groupName);
+    if (r.status === "sent") {
+      await confirmSentByLink();
+      return;
+    }
+    setAutoProblem(`Couldn't send automatically: ${autoSendProblem(r.reason)}`);
     setStep("confirm");
+    void auto.refresh();
   }
 
   async function confirmSentByLink() {
@@ -508,6 +540,8 @@ function ReportPage() {
       </div>
 
       <main className="relative mx-auto -mt-14 max-w-5xl space-y-5 px-4 pb-10">
+        <UpdateBanner />
+        <AutoSendCard auto={auto} />
         {extVersion && isOlderVersion(extVersion, LATEST_EXTENSION) && (
           <div className="card animate-fade-up border-2 border-amber-300 bg-amber-50 p-5">
             <p className="font-bold text-amber-900">🔄 Please update your WorkPing extension (you have v{extVersion}, the new one is v{LATEST_EXTENSION})</p>
@@ -675,6 +709,7 @@ function ReportPage() {
                   </div>
                   {step === "confirm" ? (
                     <div className="mt-4 animate-pop rounded-2xl border-2 border-emerald-300 bg-emerald-50 p-4 text-center">
+                      {autoProblem && <p className="mb-3 rounded-xl bg-amber-100 px-3 py-2 text-sm text-amber-900">⚠️ {autoProblem}</p>}
                       <p className="text-base font-bold text-emerald-900">Did you send it in WhatsApp?</p>
                       <p className="mt-1 text-sm text-emerald-800/80">
                         In WhatsApp, pick the group <b>“{user.groupName}”</b>, then tap <b>Send</b>. Come back here when it’s sent.
@@ -732,6 +767,10 @@ function ReportPage() {
                     {scheduling ? (
                       <button className="btn-primary px-5" onClick={scheduleReport} disabled={step === "sending" || !polished.trim() || !sendAt || wa === "NO_EXTENSION"}>
                         {step === "sending" ? <><Spinner /> Scheduling…</> : <>⏰ Schedule for {sendAt ? to12h(sendAt) : "…"}</>}
+                      </button>
+                    ) : viaLink && !pendingId && auto.state.kind === "on" && user.groupName ? (
+                      <button className="btn-primary w-full px-5 py-3 text-base sm:w-auto" onClick={sendAutomatically} disabled={step === "sending" || !polished.trim()}>
+                        {step === "sending" ? <><Spinner /> Sending in WhatsApp…</> : <><WhatsAppIcon /> Send to “{user.groupName}” →</>}
                       </button>
                     ) : viaLink && !pendingId ? (
                       <a

@@ -9,6 +9,7 @@ import android.os.Build;
 import android.os.Bundle;
 import androidx.activity.EdgeToEdge;
 import com.getcapacitor.BridgeActivity;
+import com.workping.app.autosend.AutoSendPlugin;
 
 public class MainActivity extends BridgeActivity {
 
@@ -22,6 +23,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        registerPlugin(AutoSendPlugin.class); // the WhatsApp auto-send helper (autosend/)
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         createReminderChannel();

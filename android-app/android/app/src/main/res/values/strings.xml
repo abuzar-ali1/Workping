@@ -4,4 +4,6 @@
     <string name="title_activity_main">WorkPing</string>
     <string name="package_name">com.workping.app</string>
     <string name="custom_url_scheme">com.workping.app</string>
+    <string name="autosend_label">WorkPing auto-send</string>
+    <string name="autosend_description">Sends your WorkPing report to your WhatsApp group for you: it opens WhatsApp, finds the group and presses Send. It only works for a few seconds while you send a report from WorkPing, and never reads your chats or other apps.</string>
 </resources>
