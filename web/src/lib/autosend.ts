@@ -44,11 +44,18 @@ export function useAutoSend() {
   const [state, setState] = useState<AutoSendState>({ kind: "loading" });
 
   const refresh = useCallback(async () => {
-    if (!isNativeApp()) return setState({ kind: "none" });
+    if (!isNativeApp()) {
+      // An Android app screen ("; wv)") that doesn't look like the WorkPing app: say so instead of showing nothing.
+      const inAppView = /Android/i.test(navigator.userAgent) && /; wv\)/.test(navigator.userAgent);
+      return setState(inAppView ? { kind: "error", detail: "this screen isn't connected to the WorkPing app. Close the app fully and open it again." } : { kind: "none" });
+    }
     const p = await getPlugin();
     if (!p) return setState({ kind: "old-app" });
     try {
-      const s = await p.status();
+      const s = await Promise.race([
+        p.status(),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("the app didn't answer. Close the app fully and open it again.")), 5000)),
+      ]);
       setState({ kind: !s.whatsapp ? "no-whatsapp" : s.enabled ? "on" : "off", build: s.build });
     } catch (e) {
       setState({ kind: "error", detail: e instanceof Error ? e.message : String(e) });
