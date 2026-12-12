@@ -49,7 +49,8 @@ public final class SendPlanner {
     private boolean searchOpened, searchTyped, rowClicked, pickerSendClicked, chatSendClicked;
     /** What the helper did, in order (sent back to the website when it fails, to find the problem). */
     public final List<String> trace = new ArrayList<>();
-    private long typedAt, sendClickedAt;
+    private long typedAt, sendClickedAt, rowClickedAt;
+    private boolean rowRetried;
 
     public SendPlanner(SendConfig cfg, String group, String message, long now) {
         this.cfg = cfg;
@@ -75,6 +76,7 @@ public final class SendPlanner {
     // ---- A chat is open ----
     private Step inChat(WaNode root, WaNode entry, long now) {
         WaNode title = findById(root, cfg.titleIds, false);
+        if (title == null) title = findName(root); // WhatsApp renamed the title: the group's name anywhere on screen
         if (title == null) return waitStep(); // still opening
         if (!sameName(title.text(), group)) return failed(WRONG_CHAT);
 
@@ -104,15 +106,41 @@ public final class SendPlanner {
         }
         if (rowClicked) {
             WaNode send = findSend(root);
-            if (send == null) return waitStep();
+            if (send == null) {
+                // The tap on the group didn't take (no Send arrow and no "selected" name): tap it once more.
+                if (!rowRetried && now - rowClickedAt > 2500 && countNames(root) < 2) {
+                    WaNode row = findRow(root);
+                    if (row != null) {
+                        rowRetried = true;
+                        rowClickedAt = now;
+                        trace.add("group tap didn't take, tapping again");
+                        return click(clickableAround(row));
+                    }
+                }
+                return waitStep();
+            }
             pickerSendClicked = true;
             sendClickedAt = now;
             return click(send);
         }
 
+        // The person already tapped the group themselves (its name shows twice: in the list and as "selected",
+        // and the Send arrow is up): press Send instead of tapping the group again (that would un-select it).
+        if (countNames(root) >= 2) {
+            WaNode send = findSend(root);
+            if (send != null) {
+                trace.add("group already picked");
+                rowClicked = true;
+                pickerSendClicked = true;
+                sendClickedAt = now;
+                return click(send);
+            }
+        }
+
         WaNode row = findRow(root);
         if (row != null) {
             rowClicked = true;
+            rowClickedAt = now;
             return click(clickableAround(row));
         }
 
@@ -143,10 +171,10 @@ public final class SendPlanner {
     private WaNode findRow(WaNode root) {
         // First the list's chat names, then any (non-typing) text that is exactly the group name.
         for (WaNode n : all(root)) {
-            if (n.visible() && !n.editable() && cfg.rowNameIds.contains(n.id()) && sameName(n.text(), group)) return n;
+            if (n.visible() && !n.editable() && idIn(n.id(), cfg.rowNameIds) && sameName(n.text(), group)) return n;
         }
         for (WaNode n : all(root)) {
-            if (n.visible() && !n.editable() && !cfg.titleIds.contains(n.id()) && sameName(n.text(), group)) return n;
+            if (n.visible() && !n.editable() && !idIn(n.id(), cfg.titleIds) && sameName(n.text(), group)) return n;
         }
         return null;
     }
@@ -155,7 +183,7 @@ public final class SendPlanner {
         WaNode byId = findById(root, cfg.searchFieldIds, true);
         if (byId != null) return byId;
         for (WaNode n : all(root)) {
-            if (n.visible() && n.editable() && !cfg.entryIds.contains(n.id())) return n;
+            if (n.visible() && n.editable() && !idIn(n.id(), cfg.entryIds)) return n;
         }
         return null;
     }
@@ -166,7 +194,33 @@ public final class SendPlanner {
         for (WaNode n : all(root)) {
             if (n.visible() && matchesAny(n.desc(), cfg.searchButtonDescs)) return n;
         }
+        // Newer WhatsApp: a search bar reading "Search…" / "Search name or number".
+        for (WaNode n : all(root)) {
+            if (!n.visible() || n.editable()) continue;
+            for (String d : cfg.searchButtonDescs) {
+                String want = norm(d);
+                if (want.isEmpty()) continue;
+                if (norm(n.desc()).startsWith(want) || norm(n.text()).startsWith(want)) return n;
+            }
+        }
         return null;
+    }
+
+    /** Any visible (non-typing) text that is exactly the group's name. */
+    private WaNode findName(WaNode root) {
+        for (WaNode n : all(root)) {
+            if (n.visible() && !n.editable() && (sameName(n.text(), group) || sameName(n.desc(), group))) return n;
+        }
+        return null;
+    }
+
+    /** How many visible (non-typing) items show exactly the group's name. */
+    private int countNames(WaNode root) {
+        int c = 0;
+        for (WaNode n : all(root)) {
+            if (n.visible() && !n.editable() && sameName(n.text(), group)) c++;
+        }
+        return c;
     }
 
     private WaNode findSend(WaNode root) {
@@ -184,10 +238,26 @@ public final class SendPlanner {
     private static WaNode findById(WaNode root, List<String> ids, boolean mustBeVisible) {
         for (String id : ids) {
             for (WaNode n : all(root)) {
-                if (id.equals(n.id()) && (!mustBeVisible || n.visible())) return n;
+                if (sameId(n.id(), id) && (!mustBeVisible || n.visible())) return n;
             }
         }
         return null;
+    }
+
+    /**
+     * Same screen-item id, whichever WhatsApp it is: "com.whatsapp:id/entry" also matches
+     * "com.whatsapp.w4b:id/entry" (WhatsApp Business uses its own prefix).
+     */
+    static boolean sameId(String actual, String wanted) {
+        if (actual == null || actual.isEmpty() || wanted == null) return false;
+        if (actual.equals(wanted)) return true;
+        int a = actual.indexOf(":id/"), w = wanted.indexOf(":id/");
+        return a >= 0 && w >= 0 && actual.substring(a).equals(wanted.substring(w));
+    }
+
+    private static boolean idIn(String actual, List<String> ids) {
+        for (String id : ids) if (sameId(actual, id)) return true;
+        return false;
     }
 
     private static WaNode clickableAround(WaNode n) {

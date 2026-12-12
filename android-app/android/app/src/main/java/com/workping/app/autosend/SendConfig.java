@@ -28,7 +28,7 @@ public final class SendConfig {
     /** The chat names in the "Send to…" list. Any text equal to the group name also counts. */
     public List<String> rowNameIds = list("com.whatsapp:id/contactpicker_row_name", "com.whatsapp:id/conversations_row_contact_name");
     /** Give up (and let the person finish by hand) after this long. */
-    public long timeoutMs = 25000;
+    public long timeoutMs = 40000;
     /** Give up if the group isn't found this long after typing its name in the search box. */
     public long searchWaitMs = 6000;
     /** After pressing Send, how long to wait to see that the message left the box. */

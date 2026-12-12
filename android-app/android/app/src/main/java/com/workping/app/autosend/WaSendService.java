@@ -1,6 +1,9 @@
 package com.workping.app.autosend;
 
 import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.GestureDescription;
+import android.graphics.Path;
+import android.graphics.Rect;
 import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
@@ -45,6 +48,20 @@ public class WaSendService extends AccessibilityService {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable tick = this::tick;
+    /** When the next look at the screen is due (0 = none planned). */
+    private long nextTickAt;
+
+    /**
+     * Plans the next look at the screen. Never pushes a planned look later: WhatsApp sends screen events
+     * non-stop while animating, and pushing it back each time froze the helper until the person tapped.
+     */
+    private void schedule(long delay) {
+        long at = System.currentTimeMillis() + delay;
+        if (nextTickAt != 0 && nextTickAt <= at) return;
+        handler.removeCallbacks(tick);
+        nextTickAt = at;
+        handler.postDelayed(tick, delay);
+    }
 
     /** True when the person has turned the helper on (and Android is running it). */
     public static boolean isOn() {
@@ -58,7 +75,8 @@ public class WaSendService extends AccessibilityService {
         if (job != null) job.done.finished(false, "replaced", "");
         job = new Job(new SendPlanner(cfg, group, message, System.currentTimeMillis()), cfg, done, openAgain);
         s.handler.removeCallbacks(s.tick);
-        s.handler.postDelayed(s.tick, 700);
+        s.nextTickAt = 0;
+        s.schedule(700);
         return true;
     }
 
@@ -97,15 +115,15 @@ public class WaSendService extends AccessibilityService {
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
         if (job == null) return; // not sending: ignore everything
-        // Let the screen settle a moment before deciding.
-        handler.removeCallbacks(tick);
-        handler.postDelayed(tick, 250);
+        // Look soon (let the screen settle a moment), but never later than already planned.
+        schedule(250);
     }
 
     private void tick() {
+        handler.removeCallbacks(tick);
+        nextTickAt = 0;
         Job j = job;
         if (j == null) return;
-        handler.removeCallbacks(tick);
 
         // Look through every window on screen for WhatsApp's (the "active window" alone can be out of date).
         StringBuilder seen = new StringBuilder();
@@ -143,7 +161,7 @@ public class WaSendService extends AccessibilityService {
 
         switch (step.kind) {
             case CLICK:
-                ((Node) step.node).info.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                tap(((Node) step.node).info);
                 break;
             case SET_TEXT: {
                 Bundle args = new Bundle();
@@ -162,7 +180,25 @@ public class WaSendService extends AccessibilityService {
             default:
                 break;
         }
-        handler.postDelayed(tick, 600); // look again even if WhatsApp sends no new screen event
+        schedule(600); // look again even if WhatsApp sends no new screen event
+    }
+
+    /** Taps a screen item: the normal "click" first; if WhatsApp ignores that, a real finger tap on its middle. */
+    private void tap(AccessibilityNodeInfo n) {
+        if (n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return;
+        Rect r = new Rect();
+        n.getBoundsInScreen(r);
+        if (r.isEmpty()) {
+            note("tap ignored (no position)");
+            return;
+        }
+        Path path = new Path();
+        path.moveTo(r.exactCenterX(), r.exactCenterY());
+        GestureDescription g = new GestureDescription.Builder()
+            .addStroke(new GestureDescription.StrokeDescription(path, 0, 60))
+            .build();
+        boolean ok = dispatchGesture(g, null, null);
+        note(ok ? "click ignored, tapped like a finger" : "tap failed");
     }
 
     /** WhatsApp's window if it is on screen (the focused one first), else null. Lists what it saw in `seen`. */
@@ -199,6 +235,7 @@ public class WaSendService extends AccessibilityService {
         Job j = job;
         job = null;
         handler.removeCallbacks(tick);
+        nextTickAt = 0;
         if (j == null) return;
         if (backToWorkPing) {
             Intent back = getPackageManager().getLaunchIntentForPackage(getPackageName());

@@ -270,4 +270,71 @@ public class SendPlannerTest {
         assertTrue(screen.contains("entry\"*Morning report*"));
         assertTrue(screen.contains("[box]"));
     }
+
+    // ---------- fixes after the first real-phone test ----------
+
+    @Test
+    public void whatsAppBusinessIds_matchTooAndSends() {
+        SendPlanner p = planner();
+        N r = node("com.whatsapp.w4b:id/contactpicker_row");
+        r.clickable = true;
+        r.kids(text("com.whatsapp.w4b:id/contactpicker_row_name", GROUP));
+        assertSame(r, clicked(p.next(node("").kids(r), 1000)));
+        N picked = node("").kids(button("com.whatsapp.w4b:id/send", "Send"));
+        assertEquals("com.whatsapp.w4b:id/send", clicked(p.next(picked, 1500)).id);
+        N chat = node("").kids(
+            text("com.whatsapp.w4b:id/conversation_contact_name", GROUP),
+            field("com.whatsapp.w4b:id/entry", MSG),
+            button("com.whatsapp.w4b:id/send", "Send"));
+        assertEquals("com.whatsapp.w4b:id/send", clicked(p.next(chat, 2000)).id);
+        N empty = node("").kids(
+            text("com.whatsapp.w4b:id/conversation_contact_name", GROUP),
+            field("com.whatsapp.w4b:id/entry", ""));
+        assertEquals(SendPlanner.Kind.SENT, p.next(empty, 2500).kind);
+    }
+
+    @Test
+    public void personAlreadyPickedTheGroup_pressesSendInsteadOfUnselecting() {
+        SendPlanner p = planner();
+        // The list row plus the "selected" chip at the bottom, and the Send arrow.
+        N screen = node("").kids(node("android:id/list").kids(row(GROUP), row("Ali")), text("", GROUP), button("com.whatsapp:id/send", "Send"));
+        assertEquals("com.whatsapp:id/send", clicked(p.next(screen, 1000)).id);
+        assertTrue(p.pressedSend());
+    }
+
+    @Test
+    public void chatTitleRenamed_groupNameOnScreenStillCounts() {
+        SendPlanner p = planner();
+        N chat = node("").kids(text("com.whatsapp:id/new_title_id", GROUP), field("com.whatsapp:id/entry", MSG), button("com.whatsapp:id/send", "Send"));
+        assertEquals("com.whatsapp:id/send", clicked(p.next(chat, 1000)).id);
+        N other = node("").kids(text("com.whatsapp:id/new_title_id", "Ali"), field("com.whatsapp:id/entry", MSG), button("com.whatsapp:id/send", "Send"));
+        assertEquals(SendPlanner.Kind.WAIT, planner().next(other, 1000).kind); // unknown chat: never presses Send
+    }
+
+    @Test
+    public void newSearchBar_isFoundByItsText() {
+        SendPlanner p = planner();
+        N bar = text("com.whatsapp:id/some_new_bar", "Search name or number");
+        N barParent = node("");
+        barParent.clickable = true;
+        barParent.kids(bar);
+        N screen = node("").kids(barParent, node("android:id/list").kids(row("Ali")));
+        assertSame(barParent, clicked(p.next(screen, 1000)));
+    }
+
+    @Test
+    public void groupTapDidNotTake_tapsOnceMore() {
+        SendPlanner p = planner();
+        clicked(p.next(picker(row(GROUP)), 1000));
+        assertEquals(SendPlanner.Kind.WAIT, p.next(picker(row(GROUP)), 2000).kind);
+        clicked(p.next(picker(row(GROUP)), 4000)); // nothing changed for 2.5 s: tap again, once
+        assertEquals(SendPlanner.Kind.WAIT, p.next(picker(row(GROUP)), 8000).kind);
+    }
+
+    @Test
+    public void ids_matchAcrossWhatsAppVersions() {
+        assertTrue(SendPlanner.sameId("com.whatsapp.w4b:id/entry", "com.whatsapp:id/entry"));
+        assertFalse(SendPlanner.sameId("com.whatsapp:id/entry2", "com.whatsapp:id/entry"));
+        assertFalse(SendPlanner.sameId("", "com.whatsapp:id/entry"));
+    }
 }

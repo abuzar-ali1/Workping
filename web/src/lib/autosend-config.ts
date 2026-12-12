@@ -20,7 +20,7 @@ export const AUTOSEND_CONFIG = {
   searchFieldIds: ["com.whatsapp:id/search_src_text", "com.whatsapp:id/search_input"],
   // chat names in the "Send to…" list
   rowNameIds: ["com.whatsapp:id/contactpicker_row_name", "com.whatsapp:id/conversations_row_contact_name"],
-  timeoutMs: 25000,
+  timeoutMs: 40000,
   searchWaitMs: 6000,
   confirmWaitMs: 4000,
 };
