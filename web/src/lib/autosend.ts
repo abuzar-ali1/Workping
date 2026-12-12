@@ -6,8 +6,21 @@ import { AUTOSEND_CONFIG } from "./autosend-config";
 import { isNativeApp } from "./push";
 
 type Result = { status: "sent" | "failed"; reason?: string; id?: string; debug?: string };
+type Status = {
+  enabled: boolean;
+  whatsapp: string | null;
+  build: number;
+  // From app build 13 on: the one-time "Finish setup" (WorkPing reinstalls itself like an app store does).
+  installer?: boolean;
+  restricted?: boolean;
+  source?: number;
+  restrictedOp?: string;
+  android?: number;
+};
 type AutoSendPlugin = {
-  status(): Promise<{ enabled: boolean; whatsapp: string | null; build: number }>;
+  status(): Promise<Status>;
+  installUpdate(o: { url: string }): Promise<{ status: "started" | "need-permission" }>;
+  installResult(): Promise<{ message: string }>;
   openSettings(): Promise<void>;
   openAppInfo(): Promise<void>;
   send(o: { text: string; group: string; id: string; config: typeof AUTOSEND_CONFIG }): Promise<Result>;
@@ -38,7 +51,7 @@ export type AutoSendState =
   | { kind: "old-app" } // the Android app is from before auto-send
   | { kind: "error"; detail: string }
   | { kind: "no-whatsapp"; build: number }
-  | { kind: "off"; build: number }
+  | { kind: "off"; build: number; restricted: boolean; installer: boolean; info: string }
   | { kind: "on"; build: number };
 
 /** Whether this phone can send automatically. Re-checks when the person comes back from Settings. */
@@ -58,7 +71,11 @@ export function useAutoSend() {
         p.status(),
         new Promise<never>((_, reject) => setTimeout(() => reject(new Error("the app didn't answer. Close the app fully and open it again.")), 5000)),
       ]);
-      setState({ kind: !s.whatsapp ? "no-whatsapp" : s.enabled ? "on" : "off", build: s.build });
+      if (s.whatsapp && !s.enabled) {
+        const info = `Android ${s.android ?? "?"} · source ${s.source ?? "?"} · restricted ${s.restrictedOp ?? "?"}`;
+        return setState({ kind: "off", build: s.build, restricted: !!s.restricted, installer: !!s.installer, info });
+      }
+      setState({ kind: s.whatsapp ? "on" : "no-whatsapp", build: s.build });
     } catch (e) {
       setState({ kind: "error", detail: e instanceof Error ? e.message : String(e) });
     }
@@ -126,9 +143,39 @@ export function autoSendProblem(reason?: string) {
   }
 }
 
+export type InstallProgress = "" | "need-permission" | "downloading" | "waiting" | "installed" | "cancelled" | `failed: ${string}`;
+
+/**
+ * Installs the newest WorkPing app over this one, the way an app store does (so Android doesn't grey out the
+ * auto-send switch). Calls onProgress until it's done. Returns false if this app can't do it (older app).
+ */
+export async function installApp(onProgress: (p: InstallProgress) => void): Promise<boolean> {
+  const p = (await getPlugin())?.api;
+  if (!p) return false;
+  const s = await p.status().catch(() => null);
+  if (!s?.installer) return false;
+  const r = await p.installUpdate({ url: new URL("/WorkPing.apk", location.origin).href }).catch(() => null);
+  if (!r) {
+    onProgress("failed: the app didn't answer");
+    return true;
+  }
+  if (r.status === "need-permission") {
+    onProgress("need-permission");
+    return true;
+  }
+  onProgress("downloading");
+  // When the install finishes the app restarts by itself, so this just follows along until then.
+  const timer = setInterval(async () => {
+    const m = ((await p.installResult().catch(() => ({ message: "" }))).message || "") as InstallProgress;
+    onProgress(m);
+    if (m === "installed" || m === "cancelled" || m.startsWith("failed")) clearInterval(timer);
+  }, 1500);
+  return true;
+}
+
 /** The newest app build on the website, and this app's build (null in a browser). Shows "update" when older. */
 export function useAppUpdate() {
-  const [update, setUpdate] = useState(false);
+  const [update, setUpdate] = useState<false | { installer: boolean }>(false);
   useEffect(() => {
     if (!isNativeApp()) return;
     (async () => {
@@ -137,8 +184,8 @@ export function useAppUpdate() {
       const latest = Number((await r.json().catch(() => ({})))?.build) || 0;
       const p = (await getPlugin())?.api;
       // Apps from before auto-send have no helper at all, so they are always older.
-      const mine = p ? (await p.status().catch(() => ({ build: 0 }))).build : 0;
-      if (latest > mine) setUpdate(true);
+      const s: Partial<Status> = p ? await p.status().catch(() => ({ build: 0 })) : { build: 0 };
+      if (latest > (s.build ?? 0)) setUpdate({ installer: !!s.installer });
     })();
   }, []);
   return update;

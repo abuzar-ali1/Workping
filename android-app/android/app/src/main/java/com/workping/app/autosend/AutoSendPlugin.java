@@ -34,6 +34,49 @@ public class AutoSendPlugin extends Plugin {
         String wa = whatsApp(new SendConfig());
         r.put("whatsapp", wa == null ? JSONObject.NULL : wa);
         r.put("build", build());
+        // For the one-time "Finish setup" (store-style reinstall, see SelfInstaller).
+        r.put("installer", true);
+        r.put("restricted", SelfInstaller.restricted(getContext()));
+        r.put("source", SelfInstaller.source(getContext()));
+        r.put("restrictedOp", SelfInstaller.restrictedOp(getContext()));
+        r.put("android", Build.VERSION.SDK_INT);
+        call.resolve(r);
+    }
+
+    /**
+     * Installs the WorkPing app from url over itself, the way an app store does. Resolves right away with
+     * { status: "started" } or { status: "need-permission" } (Settings for "Install unknown apps" was opened).
+     */
+    @PluginMethod
+    public void installUpdate(PluginCall call) {
+        String url = call.getString("url", "");
+        if (url.isEmpty()) {
+            call.reject("url is needed");
+            return;
+        }
+        JSObject r = new JSObject();
+        if (!SelfInstaller.canInstall(getContext())) {
+            Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getContext().getPackageName()));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try {
+                getContext().startActivity(i);
+            } catch (Exception ignored) {
+                // very old phones: nothing to open
+            }
+            r.put("status", "need-permission");
+            call.resolve(r);
+            return;
+        }
+        SelfInstaller.install(getContext(), url);
+        r.put("status", "started");
+        call.resolve(r);
+    }
+
+    /** What the installer did last: "", "downloading", "waiting", "installed", "cancelled" or "failed: …". */
+    @PluginMethod
+    public void installResult(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("message", SelfInstaller.lastMessage(getContext()));
         call.resolve(r);
     }
 

@@ -1,11 +1,47 @@
 "use client";
 // Extras that show only inside the WorkPing Android app: "New version available" and the auto-send setup card.
 import { useState } from "react";
-import { useAppUpdate, useAutoSend } from "@/lib/autosend";
+import { installApp, useAppUpdate, useAutoSend, type InstallProgress } from "@/lib/autosend";
+
+/** Runs the app's own installer and says, in plain words, how far it got. */
+function useInstaller() {
+  const [progress, setProgress] = useState<InstallProgress | "starting">("");
+  const start = async () => {
+    setProgress("starting");
+    const ok = await installApp(setProgress);
+    if (!ok) location.href = "/WorkPing.apk"; // older app without the installer: download the file instead
+  };
+  const text =
+    progress === "starting" || progress === "downloading"
+      ? "⏳ Downloading the app… (keep WorkPing open)"
+      : progress === "waiting"
+        ? "👉 Android is asking: tap Update (or Install). WorkPing restarts by itself afterwards."
+        : progress === "need-permission"
+          ? "👉 Settings opened: turn on “Allow from this source” for WorkPing, come back, and tap the button again."
+          : progress === "installed"
+            ? "✅ Done. If the app didn't restart, close it and open it again."
+            : progress === "cancelled"
+              ? "It was cancelled. Tap the button again and choose Update."
+              : progress.startsWith("failed")
+                ? `❌ Couldn't install: ${progress.slice(8)}`
+                : "";
+  const busy = progress === "starting" || progress === "downloading" || progress === "waiting";
+  return { start, text, busy };
+}
 
 export function UpdateBanner() {
   const update = useAppUpdate();
+  const inst = useInstaller();
   if (!update) return null;
+  if (update.installer)
+    return (
+      <div className="animate-pop rounded-2xl border-2 border-indigo-300 bg-indigo-50 p-4 text-indigo-900 shadow-sm">
+        <p className="font-bold">🔄 New version of the WorkPing app</p>
+        <p className="text-sm text-indigo-800/80">Tap Update now, then choose <b>Update</b>. Your login stays.</p>
+        <button className="btn-primary mt-3" disabled={inst.busy} onClick={() => void inst.start()}>Update now</button>
+        {inst.text && <p className="mt-2 text-sm">{inst.text}</p>}
+      </div>
+    );
   return (
     <a
       href="/WorkPing.apk"
@@ -51,8 +87,26 @@ export function AutoSendStatus({ auto }: { auto: ReturnType<typeof useAutoSend> 
 /** Asks the person to turn on auto-send once. Hidden when it's on, or where it can't work (browser, iPhone). */
 export function AutoSendCard({ auto }: { auto: ReturnType<typeof useAutoSend> }) {
   const [help, setHelp] = useState(false);
-  const s = auto.state.kind;
-  if (s !== "off") return null;
+  const inst = useInstaller();
+  const st = auto.state;
+  if (st.kind !== "off") return null;
+  if (st.restricted && st.installer)
+    return (
+      <div className="animate-fade-up rounded-2xl border-2 border-amber-300 bg-amber-50 p-4 text-amber-950 shadow-sm">
+        <p className="font-bold">⚡ Turn on auto-send (one time, about 1 minute)</p>
+        <p className="mt-1 text-sm text-amber-900/80">
+          Then WorkPing sends your reports to the WhatsApp group <b>by itself</b>: no picking the group, no pressing Send.
+        </p>
+        <ol className="mt-3 list-decimal space-y-1 pl-5 text-sm">
+          <li>Tap <b>Finish setup</b>. If Settings opens, turn on <b>Allow from this source</b> and come back.</li>
+          <li>Android asks to update WorkPing: tap <b>Update</b>. The app restarts.</li>
+          <li>Then tap <b>Open settings</b> on the card that appears and turn <b>WorkPing auto-send</b> on.</li>
+        </ol>
+        <button className="btn-primary mt-3" disabled={inst.busy} onClick={() => void inst.start()}>Finish setup</button>
+        {inst.text && <p className="mt-2 animate-fade-in text-sm">{inst.text}</p>}
+        <p className="mt-3 text-xs text-amber-900/60">Why: Android blocks the auto-send switch for apps installed from a downloaded file. This reinstalls WorkPing the way an app store does, which Android allows. ({st.info})</p>
+      </div>
+    );
   return (
     <div className="animate-fade-up rounded-2xl border-2 border-amber-300 bg-amber-50 p-4 text-amber-950 shadow-sm">
       <p className="font-bold">⚡ Turn on auto-send (one time)</p>
@@ -77,7 +131,14 @@ export function AutoSendCard({ auto }: { auto: ReturnType<typeof useAutoSend> })
             <li>Go back, tap <b>Open settings</b> again and turn <b>WorkPing auto-send</b> on.</li>
           </ol>
           <p className="mt-2 text-xs text-slate-500">No ⋮ menu? Try once to turn it on first, then the menu appears.</p>
-          <button className="btn-secondary mt-3" onClick={() => void auto.openAppInfo()}>Open App info</button>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button className="btn-secondary" onClick={() => void auto.openAppInfo()}>Open App info</button>
+            {st.installer && (
+              <button className="btn-secondary" disabled={inst.busy} onClick={() => void inst.start()}>Still grey? Reinstall the app the store way</button>
+            )}
+          </div>
+          {inst.text && <p className="mt-2 text-sm">{inst.text}</p>}
+          <p className="mt-2 text-xs text-slate-400">{st.info}</p>
         </div>
       )}
       <p className="mt-3 text-xs text-amber-900/70">

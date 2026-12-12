@@ -49,6 +49,11 @@
                 android:resource="@xml/autosend_service" />
         </service>
 
+        <!-- Result of WorkPing installing its own update the store way (see autosend/SelfInstaller.java). -->
+        <receiver
+            android:name=".autosend.SelfInstaller$ResultReceiver"
+            android:exported="false" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -71,4 +76,6 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- So WorkPing can install its own updates like an app store (keeps the auto-send switch allowed). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 </manifest>
