@@ -70,29 +70,50 @@ public class AutoSendPlugin extends Plugin {
             return;
         }
         final String id = call.getString("id", "");
+        // Second way to open WhatsApp, used if the first one doesn't bring it on screen: the same
+        // whatsapp://send link that the "Send via WhatsApp" button used (opens the same "Send to…" list).
+        final Intent link = new Intent(Intent.ACTION_VIEW, Uri.parse("whatsapp://send?text=" + Uri.encode(text)));
+        link.setPackage(wa);
         boolean started = WaSendService.start(cfg, group, text, (sent, reason, debug) -> {
             JSObject r = result(sent, reason);
             if (debug != null && !debug.isEmpty()) r.put("debug", debug);
             r.put("id", id);
             lastResult = r;
             call.resolve(r);
-        });
+        }, () -> openOnScreen(link, "link"));
         if (!started) {
             call.resolve(result(false, "helper-off"));
             return;
         }
-        // WhatsApp's own "share text" screen ("Send to…"), with the report already written.
+        // First way: WhatsApp's own "share text" screen ("Send to…"), with the report already written.
         Intent share = new Intent(Intent.ACTION_SEND);
         share.setType("text/plain");
         share.putExtra(Intent.EXTRA_TEXT, text);
         share.setPackage(wa);
-        share.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        try {
-            getContext().startActivity(share);
-        } catch (ActivityNotFoundException e) {
-            WaSendService.cancel();
-            call.resolve(result(false, "no-whatsapp"));
-        }
+        openOnScreen(share, "share");
+    }
+
+    /**
+     * Opens WhatsApp from WorkPing's screen, exactly like a tap would (some phones silently block apps that
+     * open other apps from a background thread). Notes the result for the "Details" box.
+     */
+    private void openOnScreen(Intent intent, String how) {
+        android.app.Activity a = getActivity();
+        Runnable go = () -> {
+            try {
+                if (a != null && !a.isFinishing()) {
+                    a.startActivity(intent);
+                } else {
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    getContext().startActivity(intent);
+                }
+                WaSendService.note("opened WhatsApp (" + how + ")");
+            } catch (Exception e) {
+                WaSendService.note("couldn't open WhatsApp (" + how + "): " + e.getClass().getSimpleName() + " " + e.getMessage());
+            }
+        };
+        if (a != null) a.runOnUiThread(go);
+        else go.run();
     }
 
     private JSObject result(boolean sent, String reason) {

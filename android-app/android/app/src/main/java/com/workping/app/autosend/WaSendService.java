@@ -31,12 +31,15 @@ public class WaSendService extends AccessibilityService {
         final SendPlanner planner;
         final SendConfig cfg;
         final Done done;
-        boolean sawWhatsApp;
+        final Runnable openAgain;
+        final long startedAt = System.currentTimeMillis();
+        boolean sawWhatsApp, openedAgain;
         String lastScreen = "(WhatsApp never showed)";
-        Job(SendPlanner planner, SendConfig cfg, Done done) {
+        Job(SendPlanner planner, SendConfig cfg, Done done, Runnable openAgain) {
             this.planner = planner;
             this.cfg = cfg;
             this.done = done;
+            this.openAgain = openAgain;
         }
     }
 
@@ -49,14 +52,20 @@ public class WaSendService extends AccessibilityService {
     }
 
     /** Starts one send. Call right before opening WhatsApp. Returns false if the helper is off. */
-    public static boolean start(SendConfig cfg, String group, String message, Done done) {
+    public static boolean start(SendConfig cfg, String group, String message, Done done, Runnable openAgain) {
         WaSendService s = running;
         if (s == null) return false;
         if (job != null) job.done.finished(false, "replaced", "");
-        job = new Job(new SendPlanner(cfg, group, message, System.currentTimeMillis()), cfg, done);
+        job = new Job(new SendPlanner(cfg, group, message, System.currentTimeMillis()), cfg, done, openAgain);
         s.handler.removeCallbacks(s.tick);
         s.handler.postDelayed(s.tick, 700);
         return true;
+    }
+
+    /** Adds a line to the current send's steps (shown in "Details" if it fails). */
+    public static void note(String line) {
+        Job j = job;
+        if (j != null) j.planner.trace.add(line);
     }
 
     /** Drops the current send without reporting back. */
@@ -123,6 +132,12 @@ public class WaSendService extends AccessibilityService {
             step = new SendPlanner.Step(SendPlanner.Kind.FAILED, null, "cancelled");
         } else {
             if (!j.sawWhatsApp) j.lastScreen = "(front app: " + (pkg.isEmpty() ? "?" : pkg) + "; windows: " + seen + ")";
+            // WhatsApp didn't come on screen: try the second way to open it, once.
+            if (!j.sawWhatsApp && !j.openedAgain && j.openAgain != null && System.currentTimeMillis() - j.startedAt > 3500) {
+                j.openedAgain = true;
+                j.planner.trace.add("WhatsApp not on screen, opening it another way");
+                j.openAgain.run();
+            }
             step = j.planner.next(null, System.currentTimeMillis()); // WhatsApp still opening (checks the time limit)
         }
 
