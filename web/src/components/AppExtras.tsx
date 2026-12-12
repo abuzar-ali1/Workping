@@ -24,10 +24,16 @@ export function UpdateBanner() {
 /** In the Android app: one line saying whether auto-send works on this phone, and why not. */
 export function AutoSendStatus({ auto }: { auto: ReturnType<typeof useAutoSend> }) {
   const s = auto.state;
-  if (s.kind === "loading" || s.kind === "none" || s.kind === "off") return null; // "off" shows the big card instead
+  const android = typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
+  if (s.kind === "off") return null; // the big card shows instead
+  if ((s.kind === "none" || s.kind === "loading") && !android) return null; // laptops and iPhones: auto-send isn't for them
   const build = "build" in s ? ` · app build ${s.build}` : "";
   const [tone, text] =
-    s.kind === "on"
+    s.kind === "loading"
+      ? ["border-slate-200 bg-slate-50 text-slate-600", "⚡ Checking auto-send…"]
+      : s.kind === "none"
+      ? ["border-amber-300 bg-amber-50 text-amber-900", "⚡ You're using WorkPing in Chrome or a home-screen shortcut. Auto-send works only in the WorkPing app installed from the APK: open that app (the green W icon in your app list)."]
+      : s.kind === "on"
       ? ["border-emerald-200 bg-emerald-50 text-emerald-900", "⚡ Auto-send is on: reports go to WhatsApp by themselves."]
       : s.kind === "no-whatsapp"
         ? ["border-red-200 bg-red-50 text-red-900", "⚡ Auto-send: WhatsApp isn't found on this phone. Install WhatsApp (or WhatsApp Business)."]
