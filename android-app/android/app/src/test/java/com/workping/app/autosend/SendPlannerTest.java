@@ -240,4 +240,34 @@ public class SendPlannerTest {
         assertEquals(new SendConfig().searchWaitMs, c.searchWaitMs); // too small → built-in value
         assertEquals(new SendConfig().packages, SendConfig.fromJson(null).packages);
     }
+
+    // ---------- finding problems ----------
+
+    @Test
+    public void sendFoundByLabelOnNonClickableIcon_tapsItsButton() {
+        SendPlanner p = planner();
+        clicked(p.next(picker(row(GROUP)), 1000));
+        N wrapper = node("com.whatsapp:id/new_fab_wrapper");
+        wrapper.clickable = true;
+        N icon = node("");
+        icon.desc = "Send";
+        wrapper.kids(icon);
+        assertSame(wrapper, clicked(p.next(node("").kids(wrapper), 1500)));
+    }
+
+    @Test
+    public void keepsATraceAndDescribesTheScreen() {
+        SendPlanner p = planner();
+        p.next(picker(row("Ali")), 1000);
+        p.next(pickerSearching(""), 1200);
+        p.next(pickerSearching(GROUP), 1200 + new SendConfig().searchWaitMs + 1);
+        assertEquals(3, p.trace.size());
+        assertTrue(p.trace.get(0).startsWith("tap menuitem_search"));
+        assertTrue(p.trace.get(1).startsWith("type group name in search_src_text"));
+        assertEquals("stop: " + SendPlanner.GROUP_NOT_FOUND, p.trace.get(2));
+        String screen = SendPlanner.describe(chat(GROUP, MSG), 10);
+        assertTrue(screen.contains("conversation_contact_name\"Team Reports\""));
+        assertTrue(screen.contains("entry\"*Morning report*"));
+        assertTrue(screen.contains("[box]"));
+    }
 }

@@ -47,6 +47,8 @@ public final class SendPlanner {
     private final long startedAt;
 
     private boolean searchOpened, searchTyped, rowClicked, pickerSendClicked, chatSendClicked;
+    /** What the helper did, in order (sent back to the website when it fails, to find the problem). */
+    public final List<String> trace = new ArrayList<>();
     private long typedAt, sendClickedAt;
 
     public SendPlanner(SendConfig cfg, String group, String message, long now) {
@@ -120,6 +122,7 @@ public final class SendPlanner {
                 if (searchTyped && now - typedAt > cfg.searchWaitMs) return failed(GROUP_NOT_FOUND);
                 if (!searchTyped) typedAt = now;
                 searchTyped = true;
+                trace.add("type group name in " + label(field));
                 return new Step(Kind.SET_TEXT, field, group);
             }
             return now - typedAt > cfg.searchWaitMs ? failed(GROUP_NOT_FOUND) : waitStep();
@@ -171,6 +174,9 @@ public final class SendPlanner {
         if (byId != null) return byId;
         for (WaNode n : all(root)) {
             if (n.visible() && n.clickable() && matchesAny(n.desc(), cfg.sendDescs)) return n;
+        }
+        for (WaNode n : all(root)) {
+            if (n.visible() && !n.editable() && (matchesAny(n.desc(), cfg.sendDescs) || matchesAny(n.text(), cfg.sendDescs))) return clickableAround(n);
         }
         return null;
     }
@@ -231,7 +237,30 @@ public final class SendPlanner {
     }
 
     private static Step waitStep() { return new Step(Kind.WAIT, null, null); }
-    private static Step click(WaNode n) { return new Step(Kind.CLICK, n, null); }
-    private static Step sent() { return new Step(Kind.SENT, null, null); }
-    private static Step failed(String why) { return new Step(Kind.FAILED, null, why); }
+    private Step click(WaNode n) { trace.add("tap " + label(n)); return new Step(Kind.CLICK, n, null); }
+    private Step sent() { trace.add("sent"); return new Step(Kind.SENT, null, null); }
+    private Step failed(String why) { trace.add("stop: " + why); return new Step(Kind.FAILED, null, why); }
+
+    /** Short description of a screen item: its id, label or first words. */
+    public static String label(WaNode n) {
+        if (n == null) return "-";
+        String id = n.id().replace("com.whatsapp.w4b:id/", "").replace("com.whatsapp:id/", "");
+        String t = n.desc().isEmpty() ? n.text() : n.desc();
+        if (t.length() > 30) t = t.substring(0, 30) + "…";
+        return (id.isEmpty() ? "" : id) + (t.isEmpty() ? "" : "\"" + t.replace('\n', ' ') + "\"")
+            + (n.clickable() ? " [tap]" : "") + (n.editable() ? " [box]" : "");
+    }
+
+    /** The screen in a few lines (visible items with an id, label or text), for finding problems. */
+    public static String describe(WaNode root, int max) {
+        StringBuilder b = new StringBuilder();
+        int count = 0;
+        for (WaNode n : all(root)) {
+            if (!n.visible()) continue;
+            if (n.id().isEmpty() && n.desc().isEmpty() && n.text().isEmpty()) continue;
+            b.append(label(n)).append('\n');
+            if (++count >= max) { b.append("…\n"); break; }
+        }
+        return b.toString();
+    }
 }

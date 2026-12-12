@@ -19,7 +19,8 @@ import java.util.List;
 public class WaSendService extends AccessibilityService {
 
     public interface Done {
-        void finished(boolean sent, String reason);
+        /** debug: what the helper did and what the screen showed (only on failure, "" otherwise). */
+        void finished(boolean sent, String reason, String debug);
     }
 
     private static WaSendService running;
@@ -30,6 +31,7 @@ public class WaSendService extends AccessibilityService {
         final SendConfig cfg;
         final Done done;
         boolean sawWhatsApp;
+        String lastScreen = "(WhatsApp never showed)";
         Job(SendPlanner planner, SendConfig cfg, Done done) {
             this.planner = planner;
             this.cfg = cfg;
@@ -49,7 +51,7 @@ public class WaSendService extends AccessibilityService {
     public static boolean start(SendConfig cfg, String group, String message, Done done) {
         WaSendService s = running;
         if (s == null) return false;
-        if (job != null) job.done.finished(false, "replaced");
+        if (job != null) job.done.finished(false, "replaced", "");
         job = new Job(new SendPlanner(cfg, group, message, System.currentTimeMillis()), cfg, done);
         s.handler.removeCallbacks(s.tick);
         s.handler.postDelayed(s.tick, 700);
@@ -102,13 +104,16 @@ public class WaSendService extends AccessibilityService {
         SendPlanner.Step step;
         if (inWhatsApp) {
             j.sawWhatsApp = true;
-            step = j.planner.next(new Node(root, null), System.currentTimeMillis());
+            Node screen = new Node(root, null);
+            j.lastScreen = pkg + "\n" + SendPlanner.describe(screen, 70);
+            step = j.planner.next(screen, System.currentTimeMillis());
         } else if (j.sawWhatsApp && j.planner.pressedSend()) {
             // WhatsApp closed itself after sending (some versions go straight back to WorkPing).
             step = new SendPlanner.Step(SendPlanner.Kind.SENT, null, null);
-        } else if (j.sawWhatsApp && getPackageName().equals(pkg)) {
+        } else if (j.sawWhatsApp && getPackageName().equals(pkg) && !j.planner.pressedSend()) {
             step = new SendPlanner.Step(SendPlanner.Kind.FAILED, null, "cancelled");
         } else {
+            if (!pkg.isEmpty() && !j.sawWhatsApp) j.lastScreen = "(front app: " + pkg + ")";
             step = j.planner.next(null, System.currentTimeMillis()); // WhatsApp still opening (checks the time limit)
         }
 
@@ -149,7 +154,8 @@ public class WaSendService extends AccessibilityService {
             }
         }
         // On a failure WhatsApp stays open with the report, so the person can finish with 2 taps.
-        j.done.finished(sent, reason);
+        String debug = sent ? "" : "steps: " + String.join(" → ", j.planner.trace) + "\nscreen: " + j.lastScreen;
+        j.done.finished(sent, reason, debug);
     }
 
     /** Android's screen item, seen through the WaNode interface the planner understands. */

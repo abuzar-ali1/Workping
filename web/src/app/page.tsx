@@ -119,6 +119,7 @@ function ReportPage() {
   const push = usePushStatus();
   const auto = useAutoSend(); // Android app: send through WhatsApp by itself
   const [autoProblem, setAutoProblem] = useState("");
+  const [autoDebug, setAutoDebug] = useState(""); // what the helper saw, for finding the problem
 
   const sched = schedule ?? DEFAULT_SCHEDULE;
   // Only the report whose time window is open right now can be written (null = all closed, e.g. at night).
@@ -393,8 +394,9 @@ function ReportPage() {
       return;
     }
     // Nothing is marked as sent: show the reason in red, with "Try again" (and "I sent it myself" if they did).
-    setError(`Couldn't send: ${autoSendProblem(r.reason)} Please open WhatsApp and press Try again.`);
+    setError(`Couldn't send: ${autoSendProblem(r.reason)} Please open WhatsApp and press Try again. (code: ${r.reason || "unknown"})`);
     setAutoProblem(r.reason || "failed");
+    setAutoDebug(`WorkPing auto-send: ${r.reason || "unknown"}\n${r.debug || "(no details from the app)"}`);
     setStep("preview");
     void auto.refresh();
   }
@@ -792,7 +794,10 @@ function ReportPage() {
                     ) : viaLink && !pendingId && isAndroid() ? (
                       <>
                         {autoProblem && step !== "sending" && (
-                          <button className="btn-secondary" onClick={confirmSentByLink}>✓ I sent it myself</button>
+                          <>
+                            {autoDebug && <button className="btn-secondary" onClick={() => navigator.clipboard.writeText(autoDebug).then(() => setNotice("Details copied: paste them to Claude."), () => setNotice("Couldn't copy: take a screenshot of the details below instead."))}>📋 Copy details</button>}
+                            <button className="btn-secondary" onClick={confirmSentByLink}>✓ I sent it myself</button>
+                          </>
                         )}
                         <button className="btn-primary w-full px-5 py-3 text-base sm:w-auto" onClick={sendAutomatically} disabled={step === "sending" || !polished.trim() || !user.groupName}>
                           {step === "sending" ? <><Spinner /> Sending in WhatsApp…</> : autoProblem ? <>↻ Try again</> : <><WhatsAppIcon /> Send to “{user.groupName}” →</>}
@@ -818,6 +823,12 @@ function ReportPage() {
               )}
 
               {error && <p key={error} className="mt-4 animate-shake rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+              {autoProblem && autoDebug && (
+                <details className="mt-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                  <summary className="cursor-pointer font-semibold">Details (for fixing the problem)</summary>
+                  <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words">{autoDebug}</pre>
+                </details>
+              )}
               {notice && (
                 <p key={notice} className="mt-4 flex animate-pop items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-sm font-medium text-emerald-800">
                   <span className="grid h-5 w-5 place-items-center rounded-full bg-emerald-600 text-xs text-white">✓</span> {notice}

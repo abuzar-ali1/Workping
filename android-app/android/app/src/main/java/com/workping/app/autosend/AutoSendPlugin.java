@@ -70,8 +70,9 @@ public class AutoSendPlugin extends Plugin {
             return;
         }
         final String id = call.getString("id", "");
-        boolean started = WaSendService.start(cfg, group, text, (sent, reason) -> {
+        boolean started = WaSendService.start(cfg, group, text, (sent, reason, debug) -> {
             JSObject r = result(sent, reason);
+            if (debug != null && !debug.isEmpty()) r.put("debug", debug);
             r.put("id", id);
             lastResult = r;
             call.resolve(r);

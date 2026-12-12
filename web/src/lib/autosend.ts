@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AUTOSEND_CONFIG } from "./autosend-config";
 import { isNativeApp } from "./push";
 
-type Result = { status: "sent" | "failed"; reason?: string; id?: string };
+type Result = { status: "sent" | "failed"; reason?: string; id?: string; debug?: string };
 type AutoSendPlugin = {
   status(): Promise<{ enabled: boolean; whatsapp: string | null; build: number }>;
   openSettings(): Promise<void>;
