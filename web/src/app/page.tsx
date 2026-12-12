@@ -394,7 +394,11 @@ function ReportPage() {
       return;
     }
     // Nothing is marked as sent: show the reason in red, with "Try again" (and "I sent it myself" if they did).
-    setError(`Couldn't send: ${autoSendProblem(r.reason)} Please open WhatsApp and press Try again. (code: ${r.reason || "unknown"})`);
+    setError(
+      r.reason === "unconfirmed"
+        ? `Not sure it was sent: ${autoSendProblem(r.reason)} Check the group in WhatsApp. If your report is there, tap “✓ I sent it myself”; if not, tap Try again.`
+        : `Couldn't send: ${autoSendProblem(r.reason)} Please open WhatsApp and press Try again. (code: ${r.reason || "unknown"})`,
+    );
     setAutoProblem(r.reason || "failed");
     setAutoDebug(`WorkPing auto-send: ${r.reason || "unknown"}\n${r.debug || "(no details from the app)"}`);
     setStep("preview");

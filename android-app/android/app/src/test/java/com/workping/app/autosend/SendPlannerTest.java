@@ -194,7 +194,8 @@ public class SendPlannerTest {
     public void sendPressedButMessageStaysInBox_reportsNotSent() {
         SendPlanner p = planner();
         clicked(p.next(chat(GROUP, MSG), 1000));
-        SendPlanner.Step s = p.next(chat(GROUP, MSG), 1000 + new SendConfig().confirmWaitMs + 1);
+        clicked(p.next(chat(GROUP, MSG), 2600)); // still in the box: presses Send once more
+        SendPlanner.Step s = p.next(chat(GROUP, MSG), 2600 + new SendConfig().confirmWaitMs + 1);
         assertEquals(SendPlanner.Kind.FAILED, s.kind);
         assertEquals(SendPlanner.NOT_SENT, s.text);
     }
@@ -336,5 +337,60 @@ public class SendPlannerTest {
         assertTrue(SendPlanner.sameId("com.whatsapp.w4b:id/entry", "com.whatsapp:id/entry"));
         assertFalse(SendPlanner.sameId("com.whatsapp:id/entry2", "com.whatsapp:id/entry"));
         assertFalse(SendPlanner.sameId("", "com.whatsapp:id/entry"));
+    }
+
+    // ---------- knowing for sure that it was sent ----------
+
+    @Test
+    public void boxShowsHintAfterSend_countsAsSent() {
+        SendPlanner p = planner();
+        clicked(p.next(chat(GROUP, MSG), 1000));
+        assertEquals(SendPlanner.Kind.SENT, p.next(chat(GROUP, "Message"), 1400).kind);
+    }
+
+    @Test
+    public void listClosesAfterSend_countsAsSent() {
+        SendPlanner p = planner();
+        clicked(p.next(picker(row(GROUP)), 1000));
+        clicked(p.next(pickerPicked(row(GROUP)), 1500));
+        // Some other WhatsApp screen (chat list), no Send arrow: the report went.
+        assertEquals(SendPlanner.Kind.SENT, p.next(node("").kids(text("com.whatsapp:id/conversations_row_contact_name", GROUP)), 2000).kind);
+    }
+
+    @Test
+    public void listSendDidNotTake_pressesOnceMoreThenStops() {
+        SendPlanner p = planner();
+        clicked(p.next(picker(row(GROUP)), 1000));
+        clicked(p.next(pickerPicked(row(GROUP)), 1500));
+        assertEquals(SendPlanner.Kind.WAIT, p.next(pickerPicked(row(GROUP)), 2000).kind);
+        clicked(p.next(pickerPicked(row(GROUP)), 3100));
+        SendPlanner.Step s = p.next(pickerPicked(row(GROUP)), 3100 + new SendConfig().confirmWaitMs + 1);
+        assertEquals(SendPlanner.NOT_SENT, s.text);
+    }
+
+    @Test
+    public void timeLimitAfterSendPressed_saysUnconfirmedNotFailed() {
+        SendPlanner p = planner();
+        clicked(p.next(chat(GROUP, MSG), 1000));
+        SendPlanner.Step s = p.next(null, new SendConfig().timeoutMs + 1);
+        assertEquals(SendPlanner.UNCONFIRMED, s.text);
+    }
+
+    @Test
+    public void whatsAppSentOnGroupTap_reportInChatCountsAsSent() {
+        SendPlanner p = planner();
+        clicked(p.next(picker(row(GROUP)), 1000));
+        N chat = node("").kids(
+            text("com.whatsapp:id/conversation_contact_name", GROUP),
+            text("com.whatsapp:id/message_text", MSG),
+            field("com.whatsapp:id/entry", ""));
+        assertEquals(SendPlanner.Kind.SENT, p.next(chat, 1800).kind);
+    }
+
+    @Test
+    public void hintTextAlone_isEmpty() {
+        assertTrue(SendPlanner.looksEmpty("Message"));
+        assertTrue(SendPlanner.looksEmpty(" "));
+        assertFalse(SendPlanner.looksEmpty("Message me later"));
     }
 }

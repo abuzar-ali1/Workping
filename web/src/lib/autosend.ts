@@ -131,6 +131,10 @@ export function autoSendProblem(reason?: string) {
       return "A different chat opened, so nothing was sent automatically.";
     case "other-text-in-box":
       return "That chat already had other text typed, so nothing was sent automatically.";
+    case "unconfirmed":
+      return "Send was pressed in WhatsApp, but WorkPing couldn't see the report go out.";
+    case "not-sent":
+      return "Send was pressed, but the report stayed in WhatsApp's message box.";
     case "cancelled":
       return "You left WhatsApp before it was sent.";
     case "helper-off":

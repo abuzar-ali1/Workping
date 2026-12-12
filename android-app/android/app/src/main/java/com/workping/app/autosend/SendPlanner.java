@@ -40,6 +40,8 @@ public final class SendPlanner {
     public static final String GROUP_NOT_FOUND = "group-not-found";
     public static final String NOT_SENT = "not-sent";
     public static final String TIMEOUT = "timeout";
+    /** Send was pressed, but the helper couldn't see the report leave (it very likely went). */
+    public static final String UNCONFIRMED = "unconfirmed";
 
     private final SendConfig cfg;
     private final String group;
@@ -50,7 +52,7 @@ public final class SendPlanner {
     /** What the helper did, in order (sent back to the website when it fails, to find the problem). */
     public final List<String> trace = new ArrayList<>();
     private long typedAt, sendClickedAt, rowClickedAt;
-    private boolean rowRetried;
+    private boolean rowRetried, sendRetried;
 
     public SendPlanner(SendConfig cfg, String group, String message, long now) {
         this.cfg = cfg;
@@ -65,7 +67,7 @@ public final class SendPlanner {
     }
 
     public Step next(WaNode root, long now) {
-        if (now - startedAt > cfg.timeoutMs) return failed(TIMEOUT);
+        if (now - startedAt > cfg.timeoutMs) return failed(pressedSend() ? UNCONFIRMED : TIMEOUT);
         if (root == null) return waitStep();
 
         WaNode entry = findById(root, cfg.entryIds, true);
@@ -81,13 +83,25 @@ public final class SendPlanner {
         if (!sameName(title.text(), group)) return failed(WRONG_CHAT);
 
         String inBox = entry.text();
+        boolean ours = sameText(inBox, message);
+        // Send was pressed and the box no longer holds our report: it left (the box may show "Message").
+        if (pressedSend() && !ours) return sent();
         if (chatSendClicked) {
-            if (inBox.trim().isEmpty()) return sent();
+            if (now - sendClickedAt > 1500 && !sendRetried) {
+                // Still in the box: the press didn't take. Press once more.
+                WaNode again = findSend(root);
+                if (again != null) {
+                    sendRetried = true;
+                    sendClickedAt = now;
+                    trace.add("Send didn't take, pressing again");
+                    return click(again);
+                }
+            }
             return now - sendClickedAt > cfg.confirmWaitMs ? failed(NOT_SENT) : waitStep();
         }
-        if (inBox.trim().isEmpty()) {
-            // WhatsApp already sent it from the "Send to…" list and opened the chat.
-            if (pickerSendClicked) return sent();
+        if (looksEmpty(inBox)) {
+            // WhatsApp sent it by itself when the group was picked: the report shows in the chat.
+            if (rowClicked && reportOnScreen(root)) return sent();
             return now - startedAt > cfg.confirmWaitMs * 2 ? failed(NOT_SENT) : waitStep();
         }
         // Only press Send if the box holds OUR report (never someone's half-written message).
@@ -102,6 +116,15 @@ public final class SendPlanner {
     // ---- The "Send to…" list ----
     private Step inPicker(WaNode root, long now) {
         if (pickerSendClicked) {
+            WaNode send = findSend(root);
+            // The list with its Send arrow is gone: WhatsApp took the report (it goes on to the chat or back).
+            if (send == null) return sent();
+            if (now - sendClickedAt > 1500 && !sendRetried) {
+                sendRetried = true;
+                sendClickedAt = now;
+                trace.add("Send didn't take, pressing again");
+                return click(send);
+            }
             return now - sendClickedAt > cfg.confirmWaitMs ? failed(NOT_SENT) : waitStep();
         }
         if (rowClicked) {
@@ -212,6 +235,20 @@ public final class SendPlanner {
             if (n.visible() && !n.editable() && (sameName(n.text(), group) || sameName(n.desc(), group))) return n;
         }
         return null;
+    }
+
+    /** The report shows as a message in the chat (not in the typing box). */
+    private boolean reportOnScreen(WaNode root) {
+        for (WaNode n : all(root)) {
+            if (n.visible() && !n.editable() && sameText(n.text(), message)) return true;
+        }
+        return false;
+    }
+
+    /** The typing box is empty, or only shows its grey hint ("Message", "Type a message"). */
+    static boolean looksEmpty(String inBox) {
+        String t = norm(inBox);
+        return t.isEmpty() || t.equals("message") || t.equals("type a message");
     }
 
     /** How many visible (non-typing) items show exactly the group's name. */
