@@ -10,6 +10,8 @@ import { checkWhatsApp, pingExtension, reportDone, sendViaExtension, syncSchedul
 import { ALARM_SECONDS, onAlarmChange, playAlarm, stopAlarm, unlockAudio, useWebReminders, WARN_COUNT } from "@/lib/alarm";
 import { buildWhatsAppMessage, nowInZone, openSlot, REMIND_KEY, slotWindows, to12h, toMinutes, type ScheduleTimes } from "@/lib/time";
 import { APP_REMINDER_EVENT, isMobile, usePushStatus } from "@/lib/push";
+
+const isAndroid = () => typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
 import { autoSend, autoSendProblem, useAutoSend } from "@/lib/autosend";
 import { AutoSendCard, AutoSendStatus, UpdateBanner } from "@/components/AppExtras";
 
@@ -246,6 +248,7 @@ function ReportPage() {
   async function polish() {
     if (!composeSlot) return;
     setError("");
+    setAutoProblem("");
     setStep("polishing");
     const r = await apiFetch("/api/polish", {
       method: "POST",
@@ -365,6 +368,21 @@ function ReportPage() {
     setError("");
     setNotice("");
     setAutoProblem("");
+    // Android only sends automatically: if this phone can't, say exactly what to do (in red).
+    const blocked: Record<string, string> = {
+      loading: "Still checking auto-send… wait a second and press Send again.",
+      none: "Open the WorkPing app (the green W icon in your app list) to send. Sending works only from the app.",
+      "old-app": "Please update the WorkPing app first (download WorkPing.apk again and choose Update).",
+      off: "Auto-send is off. Turn it on in the yellow box at the top (one time), then press Send again.",
+      "no-whatsapp": "Please install WhatsApp (or WhatsApp Business) on this phone, then press Send again.",
+      error: auto.state.kind === "error" ? `Auto-send problem: ${auto.state.detail}` : "",
+    };
+    if (auto.state.kind !== "on") {
+      setError(blocked[auto.state.kind] || "Auto-send isn't ready on this phone.");
+      if (auto.state.kind === "off") window.scrollTo({ top: 0, behavior: "smooth" });
+      void auto.refresh();
+      return;
+    }
     setStep("sending");
     const id = await saveLinkReport();
     if (!id) return; // couldn't save: the error is already shown
@@ -374,8 +392,10 @@ function ReportPage() {
       await confirmSentByLink();
       return;
     }
-    setAutoProblem(`Couldn't send automatically: ${autoSendProblem(r.reason)}`);
-    setStep("confirm");
+    // Nothing is marked as sent: show the reason in red, with "Try again" (and "I sent it myself" if they did).
+    setError(`Couldn't send: ${autoSendProblem(r.reason)} Please open WhatsApp and press Try again.`);
+    setAutoProblem(r.reason || "failed");
+    setStep("preview");
     void auto.refresh();
   }
 
@@ -396,6 +416,7 @@ function ReportPage() {
     reportDone([activeSlot]);
     if (alert?.slot === activeSlot) setAlert(null);
     linkReport.current = null;
+    setAutoProblem("");
     setDoneTitle("Report sent!");
     setNotice(`Great – your report is marked as sent to "${user?.groupName}".`);
     setRaw("");
@@ -710,7 +731,6 @@ function ReportPage() {
                   </div>
                   {step === "confirm" ? (
                     <div className="mt-4 animate-pop rounded-2xl border-2 border-emerald-300 bg-emerald-50 p-4 text-center">
-                      {autoProblem && <p className="mb-3 rounded-xl bg-amber-100 px-3 py-2 text-sm text-amber-900">⚠️ {autoProblem}</p>}
                       <p className="text-base font-bold text-emerald-900">Did you send it in WhatsApp?</p>
                       <p className="mt-1 text-sm text-emerald-800/80">
                         In WhatsApp, pick the group <b>“{user.groupName}”</b>, then tap <b>Send</b>. Come back here when it’s sent.
@@ -769,10 +789,15 @@ function ReportPage() {
                       <button className="btn-primary px-5" onClick={scheduleReport} disabled={step === "sending" || !polished.trim() || !sendAt || wa === "NO_EXTENSION"}>
                         {step === "sending" ? <><Spinner /> Scheduling…</> : <>⏰ Schedule for {sendAt ? to12h(sendAt) : "…"}</>}
                       </button>
-                    ) : viaLink && !pendingId && auto.state.kind === "on" && user.groupName ? (
-                      <button className="btn-primary w-full px-5 py-3 text-base sm:w-auto" onClick={sendAutomatically} disabled={step === "sending" || !polished.trim()}>
-                        {step === "sending" ? <><Spinner /> Sending in WhatsApp…</> : <><WhatsAppIcon /> Send to “{user.groupName}” →</>}
-                      </button>
+                    ) : viaLink && !pendingId && isAndroid() ? (
+                      <>
+                        {autoProblem && step !== "sending" && (
+                          <button className="btn-secondary" onClick={confirmSentByLink}>✓ I sent it myself</button>
+                        )}
+                        <button className="btn-primary w-full px-5 py-3 text-base sm:w-auto" onClick={sendAutomatically} disabled={step === "sending" || !polished.trim() || !user.groupName}>
+                          {step === "sending" ? <><Spinner /> Sending in WhatsApp…</> : autoProblem ? <>↻ Try again</> : <><WhatsAppIcon /> Send to “{user.groupName}” →</>}
+                        </button>
+                      </>
                     ) : viaLink && !pendingId ? (
                       <a
                         className={`btn-primary w-full px-5 py-3 text-base sm:w-auto ${step === "sending" || !polished.trim() ? "pointer-events-none opacity-50" : ""}`}
@@ -984,7 +1009,10 @@ function WaBadge({ state }: { state: WaState }) {
     LOGGED_IN: ["WhatsApp Web connected", "bg-white text-emerald-700 shadow-lg shadow-emerald-950/20"],
   };
   // Phones never have the extension: they send through the WhatsApp app instead, so don't show it as an error.
-  const [text, cls] = state === "NO_EXTENSION" && isMobile() ? ["Sends via the WhatsApp app", "bg-white/15 text-white ring-1 ring-white/20"] : map[state];
+  const [text, cls] =
+    state === "NO_EXTENSION" && isMobile()
+      ? [isAndroid() ? "Sends to WhatsApp automatically" : "Sends via the WhatsApp app", "bg-white/15 text-white ring-1 ring-white/20"]
+      : map[state];
   return (
     <span key={state} className={`inline-flex animate-scale-in items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold backdrop-blur ${cls}`}>
       {state === "CHECKING" || state === "LOADING" ? (

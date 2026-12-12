@@ -14,16 +14,18 @@ type AutoSendPlugin = {
   lastResult(): Promise<Partial<Result>>;
 };
 
-let plugin: AutoSendPlugin | null = null;
+// Kept inside an object on purpose: Capacitor's plugin object answers EVERY property, including "then",
+// so returning it from an async function (or awaiting it) waits forever. Always pass { api } around instead.
+let plugin: { api: AutoSendPlugin } | null = null;
 
 /** The helper's bridge, or null in a browser / in an older app that doesn't have it yet. */
-async function getPlugin() {
+async function getPlugin(): Promise<{ api: AutoSendPlugin } | null> {
   if (plugin) return plugin;
   if (!isNativeApp()) return null;
   try {
     const { Capacitor, registerPlugin } = await import("@capacitor/core");
     if (!Capacitor.isPluginAvailable("AutoSend")) return null;
-    plugin = registerPlugin<AutoSendPlugin>("AutoSend");
+    plugin = { api: registerPlugin<AutoSendPlugin>("AutoSend") };
     return plugin;
   } catch {
     return null;
@@ -49,7 +51,7 @@ export function useAutoSend() {
       const inAppView = /Android/i.test(navigator.userAgent) && /; wv\)/.test(navigator.userAgent);
       return setState(inAppView ? { kind: "error", detail: "this screen isn't connected to the WorkPing app. Close the app fully and open it again." } : { kind: "none" });
     }
-    const p = await getPlugin();
+    const p = (await getPlugin())?.api;
     if (!p) return setState({ kind: "old-app" });
     try {
       const s = await Promise.race([
@@ -69,8 +71,8 @@ export function useAutoSend() {
     return () => document.removeEventListener("visibilitychange", onShow);
   }, [refresh]);
 
-  const openSettings = useCallback(async () => (await getPlugin())?.openSettings(), []);
-  const openAppInfo = useCallback(async () => (await getPlugin())?.openAppInfo(), []);
+  const openSettings = useCallback(async () => (await getPlugin())?.api.openSettings(), []);
+  const openAppInfo = useCallback(async () => (await getPlugin())?.api.openAppInfo(), []);
   return { state, refresh, openSettings, openAppInfo };
 }
 
@@ -79,7 +81,7 @@ export function useAutoSend() {
  * On "failed", WhatsApp is usually left open with the report, so the person can finish with 2 taps.
  */
 export async function autoSend(text: string, group: string): Promise<Result> {
-  const p = await getPlugin();
+  const p = (await getPlugin())?.api;
   if (!p) return { status: "failed", reason: "helper-missing" };
   const id = String(Date.now());
   // If the page was paused while WhatsApp was in front, the answer may wait in the app: ask for it on return.
@@ -133,7 +135,7 @@ export function useAppUpdate() {
       const r = await fetch("/WorkPing-version.json", { cache: "no-store" }).catch(() => null);
       if (!r?.ok) return;
       const latest = Number((await r.json().catch(() => ({})))?.build) || 0;
-      const p = await getPlugin();
+      const p = (await getPlugin())?.api;
       // Apps from before auto-send have no helper at all, so they are always older.
       const mine = p ? (await p.status().catch(() => ({ build: 0 }))).build : 0;
       if (latest > mine) setUpdate(true);
