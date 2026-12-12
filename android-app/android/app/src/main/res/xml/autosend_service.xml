@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- WorkPing auto-send helper: only looks at WhatsApp (and WorkPing), only while a report is being sent. -->
+<!-- WorkPing auto-send helper. It ignores everything unless WorkPing is sending a report (see autosend/WaSendService.java).
+     No packageNames filter: with one, Android kept showing the helper an old screen (WorkPing) after WhatsApp opened. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/autosend_description"
-    android:packageNames="com.whatsapp,com.whatsapp.w4b,com.workping.app"
-    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeWindowsChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
-    android:accessibilityFlags="flagReportViewIds|flagRetrieveInteractiveWindows"
+    android:accessibilityFlags="flagReportViewIds|flagRetrieveInteractiveWindows|flagIncludeNotImportantViews"
     android:canRetrieveWindowContent="true"
     android:notificationTimeout="150" />

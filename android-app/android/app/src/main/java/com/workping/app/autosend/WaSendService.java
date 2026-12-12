@@ -7,6 +7,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -97,9 +98,17 @@ public class WaSendService extends AccessibilityService {
         if (j == null) return;
         handler.removeCallbacks(tick);
 
-        AccessibilityNodeInfo root = getRootInActiveWindow();
-        String pkg = root != null && root.getPackageName() != null ? root.getPackageName().toString() : "";
-        boolean inWhatsApp = j.cfg.packages.contains(pkg);
+        // Look through every window on screen for WhatsApp's (the "active window" alone can be out of date).
+        StringBuilder seen = new StringBuilder();
+        AccessibilityNodeInfo root = whatsAppWindow(j, seen);
+        boolean inWhatsApp = root != null;
+        String pkg;
+        if (inWhatsApp) {
+            pkg = packageOf(root);
+        } else {
+            AccessibilityNodeInfo front = getRootInActiveWindow();
+            pkg = packageOf(front);
+        }
 
         SendPlanner.Step step;
         if (inWhatsApp) {
@@ -113,7 +122,7 @@ public class WaSendService extends AccessibilityService {
         } else if (j.sawWhatsApp && getPackageName().equals(pkg) && !j.planner.pressedSend()) {
             step = new SendPlanner.Step(SendPlanner.Kind.FAILED, null, "cancelled");
         } else {
-            if (!pkg.isEmpty() && !j.sawWhatsApp) j.lastScreen = "(front app: " + pkg + ")";
+            if (!j.sawWhatsApp) j.lastScreen = "(front app: " + (pkg.isEmpty() ? "?" : pkg) + "; windows: " + seen + ")";
             step = j.planner.next(null, System.currentTimeMillis()); // WhatsApp still opening (checks the time limit)
         }
 
@@ -139,6 +148,36 @@ public class WaSendService extends AccessibilityService {
                 break;
         }
         handler.postDelayed(tick, 600); // look again even if WhatsApp sends no new screen event
+    }
+
+    /** WhatsApp's window if it is on screen (the focused one first), else null. Lists what it saw in `seen`. */
+    private AccessibilityNodeInfo whatsAppWindow(Job j, StringBuilder seen) {
+        AccessibilityNodeInfo best = null;
+        boolean bestFocused = false;
+        List<AccessibilityWindowInfo> windows;
+        try {
+            windows = getWindows();
+        } catch (RuntimeException e) {
+            windows = new ArrayList<>();
+        }
+        for (AccessibilityWindowInfo w : windows) {
+            AccessibilityNodeInfo r = w.getRoot();
+            String p = packageOf(r);
+            seen.append(p.isEmpty() ? "?" : p).append(w.isActive() || w.isFocused() ? "*" : "").append(' ');
+            if (w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION || !j.cfg.packages.contains(p)) continue;
+            boolean focused = w.isActive() || w.isFocused();
+            if (best == null || (focused && !bestFocused)) {
+                best = r;
+                bestFocused = focused;
+            }
+        }
+        if (best != null) return best;
+        AccessibilityNodeInfo front = getRootInActiveWindow();
+        return j.cfg.packages.contains(packageOf(front)) ? front : null;
+    }
+
+    private static String packageOf(AccessibilityNodeInfo n) {
+        return n != null && n.getPackageName() != null ? n.getPackageName().toString() : "";
     }
 
     private void finish(boolean sent, String reason, boolean backToWorkPing) {
