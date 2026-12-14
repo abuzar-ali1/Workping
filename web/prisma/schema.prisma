@@ -86,3 +86,24 @@ model Settings {
   groupName   String  @default("")      // the ONE WhatsApp group every report goes to – only the admin can change it
   autoSend    Boolean @default(true)    // false = text is typed into WhatsApp, employee presses Enter
 }
+
+// Daily office checklist (windows, kitchen, AC off, internet, water…). One row: who does it and what to check.
+// userIds and items are JSON lists of strings; items "" = the built-in list (src/lib/checklist.ts).
+model ChecklistSetup {
+  id      Int    @id @default(1)
+  userIds String @default("[]")
+  items   String @default("")
+}
+
+// One submitted checklist: one per person per day, kept for 30 days.
+model ChecklistEntry {
+  id        String   @id @default(cuid())
+  userId    String
+  day       String   // YYYY-MM-DD in the company time zone
+  results   String   // JSON: [{ "item": "Kitchen clean", "ok": true, "note": "" }, …]
+  note      String   @default("")
+  createdAt DateTime @default(now())
+
+  @@unique([userId, day])
+  @@index([day])
+}

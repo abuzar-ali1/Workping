@@ -16,7 +16,7 @@ import { autoSend, autoSendProblem, useAutoSend } from "@/lib/autosend";
 import { AutoSendCard, AutoSendStatus, UpdateBanner } from "@/components/AppExtras";
 
 type Slot = "START" | "MID" | "END";
-type User = { id: string; name: string; email: string; role: string; groupName: string; remindersOn?: boolean };
+type User = { id: string; name: string; email: string; role: string; groupName: string; remindersOn?: boolean; checklist?: boolean };
 type Report = {
   id: string; slot: Slot; status: string; error: string; rawText: string; polishedText: string; finalMessage: string;
   createdAt: string; sentAt: string | null; scheduledFor: string | null;
@@ -547,7 +547,7 @@ function ReportPage() {
 
   return (
     <>
-      <Header name={user.name} isAdmin={user.role === "ADMIN"} active="report" />
+      <Header name={user.name} isAdmin={user.role === "ADMIN"} checklist={user.checklist} active="report" />
 
       {/* Hero */}
       <div className="hero pb-20 pt-8">

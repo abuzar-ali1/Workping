@@ -5,20 +5,22 @@ import { useRouter } from "next/navigation";
 import Header from "@/components/Header";
 import HistoryView from "@/components/HistoryView";
 import { AppNotices } from "@/components/AppExtras";
+import { ChecklistHistory, type ChecklistDay } from "@/components/Checklist";
 import { AnimatedNumber, HeroBg, PageSkeleton, Skeleton, Spinner } from "@/components/ui";
 
-type User = { id: string; name: string; email: string; role: string; groupName: string; active: boolean };
+type User = { id: string; name: string; email: string; role: string; groupName: string; active: boolean; checklist?: boolean };
 type R = { status: string; finalMessage: string; sentAt: string | null; error: string; scheduledFor?: string | null } | null;
 type Row = { id: string; name: string; START: R; MID: R; END: R };
 type Settings = {
   companyName: string; timezone: string; startTime: string; midTime: string; endTime: string;
   midOpen: string; endOpen: string; dayClose: string; groupName: string; autoSend: boolean;
 };
-type Tab = "board" | "history" | "people" | "settings";
+type Tab = "board" | "history" | "checklist" | "people" | "settings";
 
 const TABS: { id: Tab; label: string; short: string; icon: string }[] = [
   { id: "board", label: "Today's reports", short: "Today", icon: "📊" },
   { id: "history", label: "History", short: "History", icon: "🗂️" },
+  { id: "checklist", label: "Checklist", short: "Checks", icon: "📋" },
   { id: "people", label: "Employees", short: "People", icon: "👥" },
   { id: "settings", label: "Settings", short: "Settings", icon: "⚙️" },
 ];
@@ -50,7 +52,7 @@ export default function AdminPage() {
 
   return (
     <>
-      <Header name={me.name} isAdmin active="admin" />
+      <Header name={me.name} isAdmin checklist={me.checklist} active="admin" />
       <div className="hero pb-20 pt-8">
         <HeroBg />
         <div className="relative mx-auto max-w-5xl px-4">
@@ -62,10 +64,10 @@ export default function AdminPage() {
       <main className="relative mx-auto -mt-14 max-w-5xl px-4 pb-10">
         <AppNotices />
         <div className="mb-5 animate-fade-up [animation-delay:200ms]">
-          <div className="relative grid w-full grid-cols-4 md:inline-grid md:w-auto rounded-2xl bg-white/95 p-1.5 shadow-lg shadow-emerald-950/10 ring-1 ring-slate-200 backdrop-blur">
+          <div className="relative grid w-full grid-cols-5 md:inline-grid md:w-auto rounded-2xl bg-white/95 p-1.5 shadow-lg shadow-emerald-950/10 ring-1 ring-slate-200 backdrop-blur">
             <span
               className="absolute inset-y-1.5 left-1.5 rounded-xl bg-gradient-to-br from-emerald-600 to-teal-700 shadow-md transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
-              style={{ width: "calc((100% - 0.75rem) / 4)", transform: `translateX(${idx * 100}%)` }}
+              style={{ width: `calc((100% - 0.75rem) / ${TABS.length})`, transform: `translateX(${idx * 100}%)` }}
             />
             {TABS.map((t) => (
               <button
@@ -81,6 +83,7 @@ export default function AdminPage() {
         <div key={tab} className="animate-fade-up">
           {tab === "board" && <Board />}
           {tab === "history" && <AdminHistory />}
+          {tab === "checklist" && <AdminChecklist />}
           {tab === "people" && <People meId={me.id} />}
           {tab === "settings" && <SettingsForm />}
         </div>
@@ -538,6 +541,102 @@ function AdminHistory() {
       </div>
       {err && <Flash msg={err} ok={false} />}
       {userId && <HistoryView key={userId} userId={userId} />}
+    </section>
+  );
+}
+
+/** Admin → Checklist: who does the daily office checklist, what's on it, and each day's result (30 days). */
+function AdminChecklist() {
+  const [users, setUsers] = useState<User[] | null>(null);
+  const [userIds, setUserIds] = useState<string[]>([]);
+  const [itemsText, setItemsText] = useState("");
+  const [defaults, setDefaults] = useState<string[]>([]);
+  const [viewId, setViewId] = useState("");
+  const [view, setView] = useState<{ today: string; history: ChecklistDay[] } | null>(null);
+  const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    (async () => {
+      const [u, c] = await Promise.all([apiFetch("/api/admin/users"), apiFetch("/api/admin/checklist")]);
+      const ud = await u.json().catch(() => ({}));
+      const cd = await c.json().catch(() => ({}));
+      if (!u.ok || !c.ok) return setMsg({ text: ud.error || cd.error || "Could not load the checklist.", ok: false });
+      setUsers((ud.users as User[]).filter((x) => x.active));
+      setUserIds(cd.userIds);
+      setItemsText((cd.items as string[]).join("\n"));
+      setDefaults(cd.defaults);
+      if (cd.userIds[0]) setViewId(cd.userIds[0]);
+    })();
+  }, []);
+
+  useEffect(() => {
+    if (!viewId) return setView(null);
+    let stop = false;
+    (async () => {
+      const r = await apiFetch(`/api/admin/checklist?userId=${encodeURIComponent(viewId)}`);
+      const d = await r.json().catch(() => ({}));
+      if (!stop && r.ok) setView({ today: d.today, history: d.history });
+    })();
+    return () => { stop = true; };
+  }, [viewId]);
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setMsg(null);
+    const items = itemsText.split("\n").map((x) => x.trim()).filter(Boolean);
+    const r = await apiFetch("/api/admin/checklist", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ userIds, items }) });
+    setBusy(false);
+    const d = await r.json().catch(() => ({}));
+    setMsg(r.ok ? { text: "Saved. The checklist shows for the ticked people (they may need to reopen the app).", ok: true } : { text: d.error || "Could not save.", ok: false });
+    if (r.ok && !userIds.includes(viewId)) setViewId(userIds[0] ?? "");
+  }
+
+  if (!users) return msg ? <Flash msg={msg.text} ok={false} /> : <Skeleton className="h-64 w-full rounded-2xl" />;
+  const named = (id: string) => users.find((u) => u.id === id)?.name ?? "Removed person";
+
+  return (
+    <section className="space-y-4">
+      <form onSubmit={save} className="card p-5">
+        <h2 className="text-lg font-bold">📋 Daily office checklist</h2>
+        <p className="mb-4 text-sm text-slate-500">Only the people ticked here see the checklist. Admins see everyone&apos;s results below.</p>
+        <p className="label">Who does the checklist</p>
+        <div className="mb-4 flex flex-wrap gap-2">
+          {users.map((u) => (
+            <label key={u.id} className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-sm ${userIds.includes(u.id) ? "border-emerald-500 bg-emerald-50" : "border-slate-200"}`}>
+              <input type="checkbox" checked={userIds.includes(u.id)} onChange={(e) => setUserIds((ids) => (e.target.checked ? [...ids, u.id] : ids.filter((x) => x !== u.id)))} />
+              {u.name}
+            </label>
+          ))}
+        </div>
+        <label className="label">Things to check (one per line)</label>
+        <textarea className="input min-h-56 font-mono text-sm" value={itemsText} onChange={(e) => setItemsText(e.target.value)} />
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <button type="button" className="btn-secondary" onClick={() => setItemsText(defaults.join("\n"))}>Reset to the standard list</button>
+          <button className="btn-primary min-w-24" disabled={busy}>{busy ? <><Spinner /> Saving…</> : "Save"}</button>
+        </div>
+        {msg && <div className="mt-3"><Flash msg={msg.text} ok={msg.ok} /></div>}
+      </form>
+
+      <div className="card flex flex-wrap items-center justify-between gap-3 p-5">
+        <div>
+          <h2 className="text-lg font-bold">Checklist history</h2>
+          <p className="text-sm text-slate-500">What was checked each day, and what was not OK.</p>
+        </div>
+        {userIds.length > 0 && (
+          <select className="input w-auto min-w-56" value={viewId} onChange={(e) => setViewId(e.target.value)}>
+            {userIds.map((id) => <option key={id} value={id}>{named(id)}</option>)}
+          </select>
+        )}
+      </div>
+      {userIds.length === 0 ? (
+        <p className="card p-5 text-sm text-slate-500">Tick someone above and save to start the daily checklist.</p>
+      ) : view ? (
+        <ChecklistHistory key={viewId} history={view.history} today={view.today} />
+      ) : (
+        <Skeleton className="h-64 w-full rounded-2xl" />
+      )}
     </section>
   );
 }

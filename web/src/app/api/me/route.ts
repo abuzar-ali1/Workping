@@ -2,13 +2,14 @@ import { safeUser } from "@/lib/auth";
 import { z } from "zod";
 import { fail, json, requireUser } from "@/lib/api";
 import { db, getSettings } from "@/lib/db";
+import { doesChecklist } from "@/lib/checklist";
 
 export async function GET() {
   const { user, res } = await requireUser();
   if (res) return res;
   // The group shown and used is always the one team group set by the admin.
   const s = await getSettings();
-  return json({ user: { ...safeUser(user), groupName: s.groupName, remindersOn: user.remindersOn } });
+  return json({ user: { ...safeUser(user), groupName: s.groupName, remindersOn: user.remindersOn, checklist: await doesChecklist(user.id) } });
 }
 
 // Each employee can turn their own report alarms on or off (only their own).

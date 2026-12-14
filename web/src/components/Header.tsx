@@ -5,9 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Logo, Spinner, SuccessCheck } from "@/components/ui";
 
-type Active = "report" | "history" | "admin";
+type Active = "report" | "history" | "checklist" | "admin";
 
-export default function Header({ name, isAdmin, active }: { name: string; isAdmin: boolean; active: Active }) {
+export default function Header({ name, isAdmin, active, checklist = false }: { name: string; isAdmin: boolean; active: Active; checklist?: boolean }) {
   const router = useRouter();
   const [showPw, setShowPw] = useState(false);
   const [menu, setMenu] = useState(false);
@@ -33,6 +33,7 @@ export default function Header({ name, isAdmin, active }: { name: string; isAdmi
   const links: { id: Active; href: string; label: string }[] = [
     { id: "report", href: "/", label: "My Report" },
     { id: "history", href: "/history", label: "History" },
+    ...(checklist ? [{ id: "checklist" as const, href: "/checklist", label: "Checklist" }] : []),
     ...(isAdmin ? [{ id: "admin" as const, href: "/admin", label: "Admin" }] : []),
   ];
   const initials = name.split(/\s+/).map((p) => p[0]).slice(0, 2).join("").toUpperCase();
