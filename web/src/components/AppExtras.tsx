@@ -124,20 +124,28 @@ export function AutoSendCard({ auto }: { auto: ReturnType<typeof useAutoSend> })
       </div>
       {help && (
         <div className="mt-3 animate-fade-in rounded-xl bg-white/70 p-3 text-sm">
-          <p>Android blocks this for apps not from the Play Store until you allow it once:</p>
-          <ol className="mt-2 list-decimal space-y-1 pl-5">
-            <li>Tap <b>Open App info</b> below.</li>
-            <li>Tap the <b>⋮</b> menu (top right) → <b>Allow restricted settings</b> (confirm with your PIN or fingerprint).</li>
-            <li>Go back, tap <b>Open settings</b> again and turn <b>WorkPing auto-send</b> on.</li>
-          </ol>
-          <p className="mt-2 text-xs text-slate-500">No ⋮ menu? Try once to turn it on first, then the menu appears.</p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button className="btn-secondary" onClick={() => void auto.openAppInfo()}>Open App info</button>
-            {st.installer && (
-              <button className="btn-secondary" disabled={inst.busy} onClick={() => void inst.start()}>Still grey? Reinstall the app the store way</button>
-            )}
-          </div>
-          {inst.text && <p className="mt-2 text-sm">{inst.text}</p>}
+          {st.installer ? (
+            <>
+              <p>Android blocks the switch for apps installed from a downloaded file. Fix it with one tap (no ⋮ menu needed):</p>
+              <ol className="mt-2 list-decimal space-y-1 pl-5">
+                <li>Tap <b>Fix it</b>. If Settings opens, turn on <b>Allow from this source</b> and come back, then tap <b>Fix it</b> again.</li>
+                <li>Android asks to update WorkPing: tap <b>Update</b>. The app restarts.</li>
+                <li>Tap <b>Open settings</b> and turn <b>WorkPing auto-send</b> on.</li>
+              </ol>
+              <button className="btn-primary mt-3" disabled={inst.busy} onClick={() => void inst.start()}>Fix it</button>
+              {inst.text && <p className="mt-2 text-sm">{inst.text}</p>}
+            </>
+          ) : (
+            <>
+              <p>Android blocks this for apps not from the Play Store until you allow it once:</p>
+              <ol className="mt-2 list-decimal space-y-1 pl-5">
+                <li>Tap <b>Open App info</b> below.</li>
+                <li>Tap the <b>⋮</b> menu (top right) → <b>Allow restricted settings</b>.</li>
+                <li>Go back, tap <b>Open settings</b> again and turn <b>WorkPing auto-send</b> on.</li>
+              </ol>
+              <button className="btn-secondary mt-3" onClick={() => void auto.openAppInfo()}>Open App info</button>
+            </>
+          )}
           <p className="mt-2 text-xs text-slate-400">{st.info}</p>
         </div>
       )}
