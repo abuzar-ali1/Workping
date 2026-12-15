@@ -17,28 +17,26 @@ export async function GET() {
 }
 
 const Submit = z.object({
-  results: z.array(z.object({ item: z.string(), ok: z.boolean(), note: z.string().max(300).default("") })).min(1),
+  results: z.array(z.object({ item: z.string(), ok: z.boolean() })),
   note: z.string().max(500).default(""),
 });
 
-// Submit today's checklist (once a day; it can't be changed afterwards).
+// Save today's checklist: ticked = done, not ticked = not done / not available. Saving again replaces today's.
 export async function POST(req: Request) {
   const { user, res } = await requireUser();
   if (res) return res;
   const setup = await getChecklistSetup();
   if (!setup.userIds.includes(user.id)) return fail("The daily checklist isn't assigned to you.", 403);
   const parsed = Submit.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return fail("Please answer every item.");
-  const answers = new Map(parsed.data.results.map((r) => [r.item, r]));
-  const missing = setup.items.filter((i) => !answers.has(i));
-  if (missing.length) return fail(`Please answer: ${missing.join(", ")}.`);
-  const results = setup.items.map((item) => {
-    const a = answers.get(item)!;
-    return { item, ok: a.ok, note: a.ok ? "" : a.note.trim() };
-  });
+  if (!parsed.success) return fail("Invalid request.");
+  const done = new Set(parsed.data.results.filter((r) => r.ok).map((r) => r.item));
+  const results = JSON.stringify(setup.items.map((item) => ({ item, ok: done.has(item), note: "" })));
   const day = nowInZone((await getSettings()).timezone).day;
-  if (await db.checklistEntry.findUnique({ where: { userId_day: { userId: user.id, day } } }))
-    return fail("Today's checklist is already submitted.", 409);
-  await db.checklistEntry.create({ data: { userId: user.id, day, results: JSON.stringify(results), note: parsed.data.note.trim() } });
-  return json({ ok: true }, 201);
+  // createdAt is the time it was last saved (shown in the history).
+  await db.checklistEntry.upsert({
+    where: { userId_day: { userId: user.id, day } },
+    update: { results, createdAt: new Date() },
+    create: { userId: user.id, day, results },
+  });
+  return json({ ok: true });
 }

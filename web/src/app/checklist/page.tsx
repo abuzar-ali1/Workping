@@ -52,18 +52,15 @@ export default function ChecklistPage() {
         )}
         {data?.assigned && (
           <>
-            {todayDone ? (
-              <div className="card animate-pop border-emerald-200 bg-emerald-50 p-5 text-emerald-900">
-                <p className="text-lg font-bold">✅ {justSent ? "Submitted. Thank you!" : "Today's checklist is done."}</p>
-                <p className="text-sm text-emerald-800/80">
-                  {todayDone.results.filter((r) => !r.ok).length === 0
-                    ? "Everything was OK."
-                    : `Not OK: ${todayDone.results.filter((r) => !r.ok).map((r) => r.item).join(", ")}.`}
-                </p>
-              </div>
-            ) : (
-              <ChecklistForm items={data.items} onDone={() => { setJustSent(true); void load(); }} />
+            {justSent && (
+              <p className="card animate-pop border-emerald-200 bg-emerald-50 p-4 font-semibold text-emerald-900">
+                ✅ Saved.{" "}
+                {todayDone && todayDone.results.every((r) => r.ok)
+                  ? "Everything is done."
+                  : `Not done: ${todayDone?.results.filter((r) => !r.ok).map((r) => r.item).join(", ")}.`}
+              </p>
             )}
+            <ChecklistForm key={todayDone?.at ?? "new"} items={data.items} saved={todayDone} onDone={() => { setJustSent(true); void load(); }} />
             <ChecklistHistory history={data.history} today={data.today} />
           </>
         )}

@@ -22,27 +22,26 @@ function dayLabel(day: string, today: string) {
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
-/** Today's list: tap ✓ or ✗ for each thing, add a note for anything not OK, then Submit (once a day). */
-export function ChecklistForm({ items, onDone }: { items: string[]; onDone: () => void }) {
-  const [answers, setAnswers] = useState<Record<string, { ok: boolean; note: string }>>({});
-  const [note, setNote] = useState("");
+/** Today's list: tick what's done (unticked = not done / not available), then Save. Can be saved again until the day ends. */
+export function ChecklistForm({ items, saved, onDone }: { items: string[]; saved?: ChecklistDay; onDone: () => void }) {
+  const [checked, setChecked] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries(items.map((i) => [i, saved?.results.find((r) => r.item === i)?.ok ?? false])),
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const answered = items.filter((i) => answers[i]).length;
-  const set = (item: string, ok: boolean) => setAnswers((a) => ({ ...a, [item]: { ok, note: a[item]?.note ?? "" } }));
+  const done = items.filter((i) => checked[i]).length;
+  const allOn = done === items.length;
 
-  async function submit() {
-    const missing = items.filter((i) => !answers[i]);
-    if (missing.length) return setError(`Please tick ✓ or ✗ for: ${missing.join(", ")}.`);
+  async function save() {
     setBusy(true);
     setError("");
     const r = await apiFetch("/api/checklist", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ results: items.map((item) => ({ item, ...answers[item] })), note }),
+      body: JSON.stringify({ results: items.map((item) => ({ item, ok: !!checked[item] })) }),
     });
     setBusy(false);
-    if (!r.ok) return setError((await r.json().catch(() => ({}))).error || "Could not submit the checklist.");
+    if (!r.ok) return setError((await r.json().catch(() => ({}))).error || "Could not save the checklist.");
     onDone();
   }
 
@@ -51,59 +50,45 @@ export function ChecklistForm({ items, onDone }: { items: string[]; onDone: () =
       <div className="mb-4 flex items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold">📋 Today&apos;s office checklist</h2>
-          <p className="text-sm text-slate-500">Tap ✓ if it&apos;s done / OK, ✗ if it&apos;s not done or not available.</p>
+          <p className="text-sm text-slate-500">Tick everything that is done. Leave it unticked if it&apos;s not done or not available.</p>
         </div>
-        <span className="shrink-0 rounded-full bg-slate-100 px-3 py-1 text-sm font-semibold text-slate-700">{answered}/{items.length}</span>
+        <span className={`shrink-0 rounded-full px-3 py-1 text-sm font-semibold ${allOn ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-700"}`}>{done}/{items.length}</span>
       </div>
       <ul className="space-y-2">
         {items.map((item) => {
-          const a = answers[item];
+          const on = !!checked[item];
           return (
-            <li key={item} className={`rounded-xl border p-3 transition ${a ? (a.ok ? "border-emerald-200 bg-emerald-50/60" : "border-red-200 bg-red-50/60") : "border-slate-200"}`}>
-              <div className="flex items-center justify-between gap-3">
-                <span className="font-medium">{item}</span>
-                <div className="flex shrink-0 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => set(item, true)}
-                    className={`h-10 w-12 rounded-lg border text-lg font-bold transition ${a?.ok === true ? "border-emerald-600 bg-emerald-600 text-white" : "border-slate-300 text-emerald-700 hover:bg-emerald-50"}`}
-                    aria-label={`${item}: done`}
-                  >✓</button>
-                  <button
-                    type="button"
-                    onClick={() => set(item, false)}
-                    className={`h-10 w-12 rounded-lg border text-lg font-bold transition ${a?.ok === false ? "border-red-600 bg-red-600 text-white" : "border-slate-300 text-red-600 hover:bg-red-50"}`}
-                    aria-label={`${item}: not done`}
-                  >✗</button>
-                </div>
-              </div>
-              {a?.ok === false && (
+            <li key={item}>
+              <label className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3.5 transition ${on ? "border-emerald-300 bg-emerald-50" : "border-slate-200 hover:bg-slate-50"}`}>
                 <input
-                  className="input mt-2 animate-fade-in"
-                  placeholder="What's wrong? (optional, e.g. no water bottle left)"
-                  maxLength={300}
-                  value={a.note}
-                  onChange={(e) => setAnswers((x) => ({ ...x, [item]: { ok: false, note: e.target.value } }))}
+                  type="checkbox"
+                  className="h-6 w-6 shrink-0 cursor-pointer accent-emerald-600"
+                  checked={on}
+                  onChange={(e) => setChecked((c) => ({ ...c, [item]: e.target.checked }))}
                 />
-              )}
+                <span className={`font-medium ${on ? "text-emerald-900" : ""}`}>{item}</span>
+              </label>
             </li>
           );
         })}
       </ul>
-      <label className="label mt-4">Anything else? (optional)</label>
-      <textarea className="input min-h-20" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Need new cleaning supplies" />
+      <button type="button" className="mt-3 text-sm font-semibold text-emerald-700 hover:underline" onClick={() => setChecked(Object.fromEntries(items.map((i) => [i, !allOn])))}>
+        {allOn ? "Untick all" : "Tick all"}
+      </button>
       {error && <p key={error} className="mt-3 animate-shake rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
       <div className="mt-4 flex justify-end">
-        <button className="btn-primary w-full px-6 py-3 text-base sm:w-auto" onClick={submit} disabled={busy}>
-          {busy ? <><Spinner /> Submitting…</> : "Submit checklist"}
+        <button className="btn-primary w-full px-6 py-3 text-base sm:w-auto" onClick={save} disabled={busy}>
+          {busy ? <><Spinner /> Saving…</> : saved ? "Save changes" : "Save checklist"}
         </button>
       </div>
-      <p className="mt-2 text-right text-xs text-slate-400">It can be submitted once a day and can&apos;t be changed afterwards.</p>
+      <p className="mt-2 text-right text-xs text-slate-400">
+        {saved ? `Saved at ${time(saved.at)}. You can change it until the end of today.` : "You can change it again until the end of today."}
+      </p>
     </section>
   );
 }
 
-/** The last 30 days: each day's result (what was not OK in red), or "Not submitted". */
+/** The last 30 days: each day's result (what was not done in red), or "Not submitted". */
 export function ChecklistHistory({ history, today }: { history: ChecklistDay[]; today: string }) {
   const [open, setOpen] = useState<string | null>(null);
   const byDay = new Map(history.map((h) => [h.day, h]));
@@ -123,9 +108,9 @@ export function ChecklistHistory({ history, today }: { history: ChecklistDay[]; 
                 {!h ? (
                   <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-500">Not submitted</span>
                 ) : bad.length === 0 ? (
-                  <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">✓ All OK · {time(h.at)}</span>
+                  <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">✓ All done · {time(h.at)}</span>
                 ) : (
-                  <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-semibold text-red-700">✗ {bad.length} not OK · {time(h.at)}</span>
+                  <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-semibold text-red-700">✗ {bad.length} not done · {time(h.at)}</span>
                 )}
               </button>
               {h && bad.length > 0 && !isOpen && (

@@ -622,7 +622,7 @@ function AdminChecklist() {
       <div className="card flex flex-wrap items-center justify-between gap-3 p-5">
         <div>
           <h2 className="text-lg font-bold">Checklist history</h2>
-          <p className="text-sm text-slate-500">What was checked each day, and what was not OK.</p>
+          <p className="text-sm text-slate-500">What was ticked each day, and what was not done.</p>
         </div>
         {userIds.length > 0 && (
           <select className="input w-auto min-w-56" value={viewId} onChange={(e) => setViewId(e.target.value)}>
