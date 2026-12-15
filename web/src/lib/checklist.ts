@@ -1,19 +1,34 @@
 // The daily office checklist (server side): who does it, what to check, and the last 30 days.
 import { db, keepFrom } from "./db";
 
-/** The built-in list (from the office notebook). The admin can change it in Admin → Checklist. */
+/** The built-in list: is each thing in the office clean / working? The admin can change it in Admin → Checklist. */
 export const DEFAULT_CHECKLIST = [
+  "Office clean",
+  "Tables clean",
   "Windows clean",
   "Kitchen clean",
-  "Tables clean",
   "Pots clean",
-  "AC is off",
-  "Office clean",
-  "Internet / WiFi working",
-  "Necessary items checked",
-  "Water available",
-  "Lights off",
+  "Water filled in the filter",
+  "Internet working",
+  "Printer working",
+  "AC working",
+  "Lights working",
+  "Necessary items available",
 ];
+
+/** The first list. A saved list made only of these items is swapped for the new one above; single old names are renamed. */
+const OLD_DEFAULT = ["Windows clean", "Kitchen clean", "Tables clean", "Pots clean", "AC is off", "Office clean", "Internet / WiFi working", "Necessary items checked", "Water available", "Lights off"];
+const RENAMED: Record<string, string> = {
+  "AC is off": "AC working",
+  "Internet / WiFi working": "Internet working",
+  "Necessary items checked": "Necessary items available",
+  "Water available": "Water filled in the filter",
+  "Lights off": "Lights working",
+};
+function upgrade(items: string[]) {
+  if (items.every((i) => OLD_DEFAULT.includes(i))) return DEFAULT_CHECKLIST;
+  return [...new Set(items.map((i) => RENAMED[i] ?? i))];
+}
 
 export type ChecklistResult = { item: string; ok: boolean; note: string };
 export type ChecklistDay = { day: string; results: ChecklistResult[]; note: string; at: string };
@@ -30,7 +45,7 @@ function list(json: string): string[] {
 export async function getChecklistSetup() {
   const row = (await db.checklistSetup.findUnique({ where: { id: 1 } })) ?? { userIds: "[]", items: "" };
   const items = list(row.items);
-  return { userIds: list(row.userIds), items: items.length ? items : DEFAULT_CHECKLIST };
+  return { userIds: list(row.userIds), items: items.length ? upgrade(items) : DEFAULT_CHECKLIST };
 }
 
 /** True if this person fills the checklist. Never throws (before the online database has the tables it's just false). */

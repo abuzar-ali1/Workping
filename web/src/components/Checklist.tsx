@@ -49,7 +49,7 @@ export function ChecklistForm({ items, saved, onDone }: { items: string[]; saved
       <div className="mb-4 flex items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold">📋 Today&apos;s office checklist</h2>
-          <p className="text-sm text-slate-500">Tick everything that is done. Leave it unticked if it&apos;s not done or not available.</p>
+          <p className="text-sm text-slate-500">Tick everything that is clean / working. Leave it unticked if it&apos;s not working — it&apos;s saved as a red ✗.</p>
         </div>
         <span className={`shrink-0 rounded-full px-3 py-1 text-sm font-semibold ${allOn ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-700"}`}>{done}/{items.length}</span>
       </div>
@@ -58,14 +58,15 @@ export function ChecklistForm({ items, saved, onDone }: { items: string[]; saved
           const on = !!checked[item];
           return (
             <li key={item}>
-              <label className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3.5 transition ${on ? "border-emerald-300 bg-emerald-50" : "border-slate-200 hover:bg-slate-50"}`}>
+              <label className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3.5 transition ${on ? "border-emerald-300 bg-emerald-50" : "border-red-200 bg-red-50/40 hover:bg-red-50"}`}>
                 <input
                   type="checkbox"
                   className="h-6 w-6 shrink-0 cursor-pointer accent-emerald-600"
                   checked={on}
                   onChange={(e) => setChecked((c) => ({ ...c, [item]: e.target.checked }))}
                 />
-                <span className={`font-medium ${on ? "text-emerald-900" : ""}`}>{item}</span>
+                <span className={`flex-1 font-medium ${on ? "text-emerald-900" : ""}`}>{item}</span>
+                <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-bold ${on ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-red-700"}`}>{on ? "✓ OK" : "✗ Not OK"}</span>
               </label>
             </li>
           );
@@ -140,9 +141,9 @@ export function ChecklistHistory({ history, today }: { history: ChecklistDay[]; 
                 {!h ? (
                   <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-500">Not saved yet</span>
                 ) : bad.length === 0 ? (
-                  <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">✓ All done · {time(h.at)}</span>
+                  <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">✓ All OK · {time(h.at)}</span>
                 ) : (
-                  <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-semibold text-red-700">✗ {bad.length} not done · {time(h.at)}</span>
+                  <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-semibold text-red-700">✗ {bad.length} not OK · {time(h.at)}</span>
                 )}
               </button>
               {h && bad.length > 0 && !isOpen && (
