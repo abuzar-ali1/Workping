@@ -88,6 +88,39 @@ export function ChecklistForm({ items, saved, onDone }: { items: string[]; saved
   );
 }
 
+/** A box to add one more thing to check. onAdd returns an error message, or "" when it worked. */
+export function AddChecklistItem({ onAdd, label = "Add something to check" }: { onAdd: (item: string) => Promise<string>; label?: string }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  // Not a <form>: on the admin page it sits inside the Save form, and forms can't be nested.
+  async function add() {
+    if (!text.trim() || busy) return;
+    setBusy(true);
+    const err = await onAdd(text.trim());
+    setBusy(false);
+    setError(err);
+    if (!err) setText("");
+  }
+  return (
+    <div>
+      <label className="label">{label}</label>
+      <div className="flex gap-2">
+        <input
+          className="input"
+          maxLength={80}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void add(); } }}
+          placeholder="e.g. Fridge clean"
+        />
+        <button type="button" className="btn-secondary shrink-0" onClick={() => void add()} disabled={busy || !text.trim()}>{busy ? <Spinner light={false} /> : "+ Add"}</button>
+      </div>
+      {error && <p className="mt-2 text-sm text-red-700">{error}</p>}
+    </div>
+  );
+}
+
 /** The last 30 days: each day's result (what was not done in red), or "Not submitted". */
 export function ChecklistHistory({ history, today }: { history: ChecklistDay[]; today: string }) {
   const [open, setOpen] = useState<string | null>(null);

@@ -3,7 +3,7 @@ import { apiFetch } from "@/lib/http";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Header from "@/components/Header";
-import { ChecklistForm, ChecklistHistory, type ChecklistDay } from "@/components/Checklist";
+import { AddChecklistItem, ChecklistForm, ChecklistHistory, type ChecklistDay } from "@/components/Checklist";
 import { HeroBg, PageSkeleton } from "@/components/ui";
 
 type User = { id: string; name: string; role: string; checklist?: boolean };
@@ -60,7 +60,20 @@ export default function ChecklistPage() {
                   : `Not done: ${todayDone?.results.filter((r) => !r.ok).map((r) => r.item).join(", ")}.`}
               </p>
             )}
-            <ChecklistForm key={todayDone?.at ?? "new"} items={data.items} saved={todayDone} onDone={() => { setJustSent(true); void load(); }} />
+            <ChecklistForm key={`${todayDone?.at ?? "new"}-${data.items.length}`} items={data.items} saved={todayDone} onDone={() => { setJustSent(true); void load(); }} />
+            <section className="card p-5">
+              <AddChecklistItem
+                label="Something missing from the list? Add it"
+                onAdd={async (item) => {
+                  const r = await apiFetch("/api/checklist/items", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ item }) });
+                  if (!r.ok) return (await r.json().catch(() => ({}))).error || "Could not add it.";
+                  setJustSent(false);
+                  await load();
+                  return "";
+                }}
+              />
+              <p className="mt-2 text-xs text-slate-400">It appears in the list above for every day from now on. Only an admin can remove things.</p>
+            </section>
             <ChecklistHistory history={data.history} today={data.today} />
           </>
         )}

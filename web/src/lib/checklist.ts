@@ -57,3 +57,18 @@ export async function checklistHistory(userId: string, today: string): Promise<C
     return { day: r.day, results, note: r.note, at: r.createdAt.toISOString() };
   });
 }
+
+/** Adds one thing to check (the checklist person or an admin can do this). Returns the new list. */
+export async function addChecklistItem(item: string) {
+  const setup = await getChecklistSetup();
+  const clean = item.trim().replace(/\s+/g, " ");
+  if (setup.items.some((i) => i.toLowerCase() === clean.toLowerCase())) return { items: setup.items, added: false };
+  if (setup.items.length >= 40) throw new Error("The list is full (40 items).");
+  const items = [...setup.items, clean];
+  await db.checklistSetup.upsert({
+    where: { id: 1 },
+    update: { items: JSON.stringify(items) },
+    create: { id: 1, userIds: JSON.stringify(setup.userIds), items: JSON.stringify(items) },
+  });
+  return { items, added: true };
+}

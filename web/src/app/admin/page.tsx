@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import Header from "@/components/Header";
 import HistoryView from "@/components/HistoryView";
 import { AppNotices } from "@/components/AppExtras";
-import { ChecklistHistory, type ChecklistDay } from "@/components/Checklist";
+import { AddChecklistItem, ChecklistHistory, type ChecklistDay } from "@/components/Checklist";
 import { AnimatedNumber, HeroBg, PageSkeleton, Skeleton, Spinner } from "@/components/ui";
 
 type User = { id: string; name: string; email: string; role: string; groupName: string; active: boolean; checklist?: boolean };
@@ -549,7 +549,7 @@ function AdminHistory() {
 function AdminChecklist() {
   const [users, setUsers] = useState<User[] | null>(null);
   const [userIds, setUserIds] = useState<string[]>([]);
-  const [itemsText, setItemsText] = useState("");
+  const [items, setItems] = useState<string[]>([]);
   const [defaults, setDefaults] = useState<string[]>([]);
   const [viewId, setViewId] = useState("");
   const [view, setView] = useState<{ today: string; history: ChecklistDay[] } | null>(null);
@@ -564,7 +564,7 @@ function AdminChecklist() {
       if (!u.ok || !c.ok) return setMsg({ text: ud.error || cd.error || "Could not load the checklist.", ok: false });
       setUsers((ud.users as User[]).filter((x) => x.active));
       setUserIds(cd.userIds);
-      setItemsText((cd.items as string[]).join("\n"));
+      setItems(cd.items);
       setDefaults(cd.defaults);
       if (cd.userIds[0]) setViewId(cd.userIds[0]);
     })();
@@ -585,7 +585,6 @@ function AdminChecklist() {
     e.preventDefault();
     setBusy(true);
     setMsg(null);
-    const items = itemsText.split("\n").map((x) => x.trim()).filter(Boolean);
     const r = await apiFetch("/api/admin/checklist", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ userIds, items }) });
     setBusy(false);
     const d = await r.json().catch(() => ({}));
@@ -610,10 +609,26 @@ function AdminChecklist() {
             </label>
           ))}
         </div>
-        <label className="label">Things to check (one per line)</label>
-        <textarea className="input min-h-56 font-mono text-sm" value={itemsText} onChange={(e) => setItemsText(e.target.value)} />
+        <p className="label">Things to check</p>
+        <ul className="mb-3 divide-y divide-slate-100 rounded-xl border border-slate-200">
+          {items.map((it) => (
+            <li key={it} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+              <span>{it}</span>
+              <button type="button" className="rounded-lg px-2 py-1 text-red-600 hover:bg-red-50" aria-label={`Remove ${it}`} onClick={() => setItems((x) => x.filter((y) => y !== it))}>✕ Remove</button>
+            </li>
+          ))}
+          {items.length === 0 && <li className="px-3 py-2 text-sm text-slate-500">The list is empty: add something below.</li>}
+        </ul>
+        <AddChecklistItem
+          onAdd={async (item) => {
+            if (items.some((x) => x.toLowerCase() === item.toLowerCase())) return "That's already on the list.";
+            setItems((x) => [...x, item]);
+            return "";
+          }}
+        />
+        <p className="mt-2 text-xs text-slate-500">Press Save below to keep your changes.</p>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-          <button type="button" className="btn-secondary" onClick={() => setItemsText(defaults.join("\n"))}>Reset to the standard list</button>
+          <button type="button" className="btn-secondary" onClick={() => setItems(defaults)}>Reset to the standard list</button>
           <button className="btn-primary min-w-24" disabled={busy}>{busy ? <><Spinner /> Saving…</> : "Save"}</button>
         </div>
         {msg && <div className="mt-3"><Flash msg={msg.text} ok={msg.ok} /></div>}
