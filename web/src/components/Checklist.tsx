@@ -8,10 +8,9 @@ import { Spinner } from "@/components/ui";
 export type ChecklistResult = { item: string; ok: boolean; note: string };
 export type ChecklistDay = { day: string; results: ChecklistResult[]; note: string; at: string };
 
-/** The 30 days up to today (YYYY-MM-DD), newest first. */
-function last30(today: string) {
-  const [y, m, d] = today.split("-").map(Number);
-  return Array.from({ length: 30 }, (_, i) => new Date(Date.UTC(y, m - 1, d - i)).toISOString().slice(0, 10));
+/** Today, then every day that has a saved checklist (newest first). Days nobody saved are left out. */
+function shownDays(today: string, history: ChecklistDay[]) {
+  return [...new Set([today, ...history.map((h) => h.day)])].sort().reverse();
 }
 
 function dayLabel(day: string, today: string) {
@@ -121,16 +120,16 @@ export function AddChecklistItem({ onAdd, label = "Add something to check" }: { 
   );
 }
 
-/** The last 30 days: each day's result (what was not done in red), or "Not submitted". */
+/** Today and each saved day (what was not done in red). */
 export function ChecklistHistory({ history, today }: { history: ChecklistDay[]; today: string }) {
   const [open, setOpen] = useState<string | null>(null);
   const byDay = new Map(history.map((h) => [h.day, h]));
   return (
     <section className="card p-5">
-      <h2 className="text-lg font-bold">🗓️ Last 30 days</h2>
-      <p className="mb-4 text-sm text-slate-500">Tap a day to see every item.</p>
+      <h2 className="text-lg font-bold">🗓️ Checklist history</h2>
+      <p className="mb-4 text-sm text-slate-500">Every day it was saved (kept for 30 days). Tap a day to see every item.</p>
       <ul className="divide-y divide-slate-100">
-        {last30(today).map((day) => {
+        {shownDays(today, history).map((day) => {
           const h = byDay.get(day);
           const bad = h ? h.results.filter((r) => !r.ok) : [];
           const isOpen = open === day;
@@ -139,7 +138,7 @@ export function ChecklistHistory({ history, today }: { history: ChecklistDay[]; 
               <button className="flex w-full items-center justify-between gap-3 text-left" onClick={() => h && setOpen(isOpen ? null : day)} disabled={!h}>
                 <span className="font-semibold">{dayLabel(day, today)}</span>
                 {!h ? (
-                  <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-500">Not submitted</span>
+                  <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-500">Not saved yet</span>
                 ) : bad.length === 0 ? (
                   <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">✓ All done · {time(h.at)}</span>
                 ) : (
