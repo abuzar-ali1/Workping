@@ -9,7 +9,6 @@ export const DEFAULT_CHECKLIST = [
   "Kitchen clean",
   "Pots clean",
   "Water filled in the filter",
-  "Internet working",
   "Printer working",
   "AC working",
   "Lights working",
@@ -20,14 +19,13 @@ export const DEFAULT_CHECKLIST = [
 const OLD_DEFAULT = ["Windows clean", "Kitchen clean", "Tables clean", "Pots clean", "AC is off", "Office clean", "Internet / WiFi working", "Necessary items checked", "Water available", "Lights off"];
 const RENAMED: Record<string, string> = {
   "AC is off": "AC working",
-  "Internet / WiFi working": "Internet working",
   "Necessary items checked": "Necessary items available",
   "Water available": "Water filled in the filter",
   "Lights off": "Lights working",
 };
 function upgrade(items: string[]) {
   if (items.every((i) => OLD_DEFAULT.includes(i))) return DEFAULT_CHECKLIST;
-  return [...new Set(items.map((i) => RENAMED[i] ?? i))];
+  return [...new Set(items.filter((i) => i !== "Internet / WiFi working").map((i) => RENAMED[i] ?? i))];
 }
 
 export type ChecklistResult = { item: string; ok: boolean; note: string };
