@@ -3,12 +3,14 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { safeUser } from "@/lib/auth";
 import { fail, json, requireAdmin } from "@/lib/api";
+import { setChecklistAccess } from "@/lib/checklist";
 
 const Update = z.object({
   name: z.string().trim().min(1).optional(),
   role: z.enum(["ADMIN", "EMPLOYEE"]).optional(),
   active: z.boolean().optional(),
   password: z.string().min(8, "Password must be at least 8 characters.").optional(),
+  checklist: z.boolean().optional(), // daily office checklist access
 });
 
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -18,7 +20,8 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   const parsed = Update.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "Invalid request.");
   if (!(await db.user.findUnique({ where: { id } }))) return fail("Employee not found.", 404);
-  const { password, ...rest } = parsed.data;
+  const { password, checklist, ...rest } = parsed.data;
+  if (checklist !== undefined) await setChecklistAccess(id, checklist);
   if (id === me.id && (rest.role === "EMPLOYEE" || rest.active === false)) {
     return fail("You can't remove your own admin access.");
   }
@@ -36,5 +39,6 @@ export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string 
   if (id === me.id) return fail("You can't delete your own account.");
   const { count } = await db.user.deleteMany({ where: { id } });
   if (!count) return fail("Employee not found.", 404);
+  await setChecklistAccess(id, false).catch(() => {});
   return json({ ok: true });
 }

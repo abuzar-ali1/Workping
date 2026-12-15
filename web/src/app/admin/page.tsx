@@ -260,7 +260,7 @@ function Board() {
 
 function People({ meId }: { meId: string }) {
   const [users, setUsers] = useState<User[] | null>(null);
-  const [form, setForm] = useState({ name: "", email: "", password: "", role: "EMPLOYEE" });
+  const [form, setForm] = useState({ name: "", email: "", password: "", role: "EMPLOYEE", checklist: false });
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [invite, setInvite] = useState("");
   const [inviteCopied, setInviteCopied] = useState(false);
@@ -297,7 +297,7 @@ function People({ meId }: { meId: string }) {
       ].join("\n")
     );
     setInviteCopied(false);
-    setForm({ name: "", email: "", password: "", role: "EMPLOYEE" });
+    setForm({ name: "", email: "", password: "", role: "EMPLOYEE", checklist: false });
     setMsg({ text: `Added ${data.user.name}. Send them the invite message.`, ok: true });
     load();
   }
@@ -363,10 +363,23 @@ function People({ meId }: { meId: string }) {
                       {!u.active && <span className="ml-1 rounded bg-slate-200 px-1.5 py-0.5 text-[10px]">DISABLED</span>}
                     </p>
                     <p className="truncate text-xs text-slate-500">{u.email}</p>
-                    <p className="mt-1 text-xs font-medium text-slate-500">{u.role === "ADMIN" ? "Can see and manage everything" : "Sees only their own reports"}</p>
+                    <p className="mt-1 text-xs font-medium text-slate-500">
+                      {u.role === "ADMIN" ? "Can see and manage everything" : "Sees only their own reports"}
+                      {u.role !== "ADMIN" && u.checklist && <span className="ml-1.5 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">📋 CHECKLIST</span>}
+                    </p>
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
+                  {u.role !== "ADMIN" && (
+                    <button
+                      className={`px-3 py-1.5 text-xs ${u.checklist ? "btn-primary" : "btn-secondary"}`}
+                      disabled={busyId === u.id}
+                      onClick={() => patch(u.id, { checklist: !u.checklist })}
+                      title={u.checklist ? "Take away checklist access" : "Give checklist access"}
+                    >
+                      📋 Checklist: {u.checklist ? "On" : "Off"}
+                    </button>
+                  )}
                   <button className="btn-secondary px-3 py-1.5 text-xs" disabled={busyId === u.id} onClick={() => resetPassword(u)}>Reset password</button>
                   {u.id !== meId && (
                     <>
@@ -395,7 +408,13 @@ function People({ meId }: { meId: string }) {
             <option value="EMPLOYEE">Employee</option>
             <option value="ADMIN">Admin</option>
           </select>
-          <p className="mb-4 text-xs text-slate-500">Employees see only their own reports. Admins can see everyone and change everything.</p>
+          <p className="mb-3 text-xs text-slate-500">Employees see only their own reports. Admins can see everyone and change everything.</p>
+          {form.role === "EMPLOYEE" && (
+            <label className={`mb-4 flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-sm ${form.checklist ? "border-emerald-400 bg-emerald-50" : "border-slate-200"}`}>
+              <input type="checkbox" className="mt-0.5 h-5 w-5 accent-emerald-600" checked={form.checklist} onChange={(e) => setForm({ ...form, checklist: e.target.checked })} />
+              <span><b>📋 Office checklist</b><br /><span className="text-xs text-slate-500">This person can fill in the daily office checklist, add things to it and see its history.</span></span>
+            </label>
+          )}
           <button className="btn-primary w-full">{adding ? <><Spinner /> Adding…</> : "Add employee"}</button>
         </fieldset>
         {invite && (
@@ -567,8 +586,8 @@ function AdminChecklist() {
       const ud = await u.json().catch(() => ({}));
       const cd = await c.json().catch(() => ({}));
       if (!u.ok || !c.ok) return setMsg({ text: ud.error || cd.error || "Could not load the checklist.", ok: false });
-      setUsers((ud.users as User[]).filter((x) => x.active));
-      setUserIds((cd.userIds as string[]).slice(0, 1));
+      setUsers(ud.users as User[]);
+      setUserIds(cd.userIds as string[]);
       setItems(cd.items);
       setDefaults(cd.defaults);
       if (cd.userIds[0]) setViewId(cd.userIds[0]);
@@ -590,11 +609,10 @@ function AdminChecklist() {
     e.preventDefault();
     setBusy(true);
     setMsg(null);
-    const r = await apiFetch("/api/admin/checklist", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ userIds, items }) });
+    const r = await apiFetch("/api/admin/checklist", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items }) });
     setBusy(false);
     const d = await r.json().catch(() => ({}));
-    setMsg(r.ok ? { text: "Saved. The employee sees Checklist in the top menu (they may need to reopen the app).", ok: true } : { text: d.error || "Could not save.", ok: false });
-    if (r.ok && !userIds.includes(viewId)) setViewId(userIds[0] ?? "");
+    setMsg(r.ok ? { text: "Saved the checklist.", ok: true } : { text: d.error || "Could not save.", ok: false });
   }
 
   if (!users) return msg ? <Flash msg={msg.text} ok={false} /> : <Skeleton className="h-64 w-full rounded-2xl" />;
@@ -604,14 +622,11 @@ function AdminChecklist() {
     <section className="space-y-4">
       <form onSubmit={save} className="card p-5">
         <h2 className="text-lg font-bold">📋 Daily office checklist</h2>
-        <p className="mb-4 text-sm text-slate-500">One employee checks the office every day. Only that employee and admins see the checklist.</p>
-        <label className="label">Employee who does the checklist</label>
-        <select className="input mb-4" value={userIds[0] ?? ""} onChange={(e) => setUserIds(e.target.value ? [e.target.value] : [])}>
-          <option value="">Nobody (checklist off)</option>
-          {users.filter((u) => u.role === "EMPLOYEE").map((u) => (
-            <option key={u.id} value={u.id}>{u.name}</option>
-          ))}
-        </select>
+        <p className="mb-4 text-sm text-slate-500">Only the people with checklist access (and admins) see it.</p>
+        <div className="mb-4 rounded-xl bg-slate-50 p-3 text-sm">
+          <b>Who has access:</b> {userIds.length ? userIds.map(named).join(", ") : "nobody yet"}
+          <p className="mt-1 text-xs text-slate-500">To give or take away access, use <b>📋 Checklist: On / Off</b> on the person in the <b>Employees</b> tab (or tick it when you add a new employee).</p>
+        </div>
         <p className="label">Things to check</p>
         <ul className="mb-3 divide-y divide-slate-100 rounded-xl border border-slate-200">
           {items.map((it) => (
@@ -649,7 +664,7 @@ function AdminChecklist() {
         )}
       </div>
       {userIds.length === 0 ? (
-        <p className="card p-5 text-sm text-slate-500">Choose the employee above and press Save to start the daily checklist.</p>
+        <p className="card p-5 text-sm text-slate-500">Nobody has checklist access yet. Turn it on for someone in the Employees tab.</p>
       ) : view ? (
         <ChecklistHistory key={viewId} history={view.history} today={view.today} />
       ) : (

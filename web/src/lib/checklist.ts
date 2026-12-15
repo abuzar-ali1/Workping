@@ -72,3 +72,15 @@ export async function addChecklistItem(item: string) {
   });
   return { items, added: true };
 }
+
+/** Gives or takes away one person's checklist access (the tick on their account in Admin → Employees). */
+export async function setChecklistAccess(userId: string, on: boolean) {
+  const setup = await getChecklistSetup();
+  const ids = on ? [...new Set([...setup.userIds, userId])] : setup.userIds.filter((x) => x !== userId);
+  const row = await db.checklistSetup.findUnique({ where: { id: 1 } });
+  await db.checklistSetup.upsert({
+    where: { id: 1 },
+    update: { userIds: JSON.stringify(ids) },
+    create: { id: 1, userIds: JSON.stringify(ids), items: row?.items ?? "" },
+  });
+}

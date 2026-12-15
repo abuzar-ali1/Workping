@@ -3,19 +3,22 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { safeUser } from "@/lib/auth";
 import { fail, json, requireAdmin } from "@/lib/api";
+import { getChecklistSetup, setChecklistAccess } from "@/lib/checklist";
 
 const Create = z.object({
   name: z.string().trim().min(1, "Name is required."),
   email: z.string().trim().toLowerCase().email("Enter a valid email."),
   password: z.string().min(8, "Password must be at least 8 characters."),
   role: z.enum(["ADMIN", "EMPLOYEE"]).default("EMPLOYEE"),
+  checklist: z.boolean().default(false), // can use the daily office checklist
 });
 
 export async function GET() {
   const { res } = await requireAdmin();
   if (res) return res;
   const users = await db.user.findMany({ orderBy: [{ role: "asc" }, { name: "asc" }] });
-  return json({ users: users.map(safeUser) });
+  const access = await getChecklistSetup().then((s) => s.userIds, () => [] as string[]);
+  return json({ users: users.map((u) => ({ ...safeUser(u), checklist: access.includes(u.id) })) });
 }
 
 export async function POST(req: Request) {
@@ -33,5 +36,6 @@ export async function POST(req: Request) {
       passwordHash: await bcrypt.hash(d.password, 10),
     },
   });
-  return json({ user: safeUser(user) }, 201);
+  if (d.checklist) await setChecklistAccess(user.id, true);
+  return json({ user: { ...safeUser(user), checklist: d.checklist } }, 201);
 }

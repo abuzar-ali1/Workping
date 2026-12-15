@@ -4,9 +4,9 @@ import { db, getSettings } from "@/lib/db";
 import { nowInZone } from "@/lib/time";
 import { checklistHistory, getChecklistSetup } from "@/lib/checklist";
 
-// The checklist page. The employee who does it: today's list and her last 30 days.
-// Admins: who does it, the list, and that employee's last 30 days. Everyone else: nothing.
-export async function GET() {
+// The checklist page. Someone with checklist access: today's list and their last 30 days.
+// Admins: everyone with access, the list, and the chosen person's history (?userId=). Everyone else: nothing.
+export async function GET(req: Request) {
   const { user, res } = await requireUser();
   if (res) return res;
   const setup = await getChecklistSetup();
@@ -15,9 +15,10 @@ export async function GET() {
     return json({ role: "doer", today, items: setup.items, history: await checklistHistory(user.id, today) });
   }
   if (user.role === "ADMIN") {
-    const doerId = setup.userIds[0];
-    const doer = doerId ? await db.user.findUnique({ where: { id: doerId }, select: { id: true, name: true } }) : null;
-    return json({ role: "admin", today, items: setup.items, doer, history: doer ? await checklistHistory(doer.id, today) : [] });
+    const doers = await db.user.findMany({ where: { id: { in: setup.userIds } }, select: { id: true, name: true }, orderBy: { name: "asc" } });
+    const wanted = new URL(req.url).searchParams.get("userId");
+    const doer = doers.find((d) => d.id === wanted) ?? doers[0] ?? null;
+    return json({ role: "admin", today, items: setup.items, doers, doer, history: doer ? await checklistHistory(doer.id, today) : [] });
   }
   return json({ role: "none" });
 }
