@@ -508,7 +508,7 @@ function ReportPage() {
         best?.status === "SENT" ? "sent" : scheduled ? "scheduled" : minutes >= w.close ? "missed" : minutes < w.open ? "upcoming" : minutes >= at ? "due" : "open";
       return {
         ...s, time: sched[s.key], opensAt: to12h(w.openAt), closesAt: to12h(w.closeAt),
-        state, sentAt: best?.sentAt, opensIn: w.open - minutes, closesIn: w.close - minutes, scheduled,
+        state, sentAt: best?.sentAt, sentScheduledFor: best?.status === "SENT" ? best.scheduledFor : null, opensIn: w.open - minutes, closesIn: w.close - minutes, scheduled,
         failedSchedule: !best || best.status !== "FAILED" || !best.scheduledFor ? null : best,
       };
     });
@@ -615,7 +615,14 @@ function ReportPage() {
                 <p className="relative mt-3 font-bold text-slate-900">{t.label}</p>
                 <p className="relative text-sm text-slate-500">{t.opensAt} – {t.closesAt}</p>
                 {!reportsLoaded ? <Skeleton className="relative mt-2 h-3 w-28" /> : <p className={`relative mt-1 text-xs font-medium ${live ? "text-amber-600" : t.state === "sent" ? "text-emerald-600" : t.state === "missed" ? "text-red-500" : "text-slate-400"}`}>
-                  {t.state === "sent" && t.sentAt && <>✓ Sent at {new Date(t.sentAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</>}
+                  {t.state === "sent" && t.sentAt && (
+                    <>
+                      ✓ Sent at {new Date(t.sentAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+                      {t.sentScheduledFor && Date.parse(t.sentAt) - Date.parse(t.sentScheduledFor) >= 2 * 60000 && (
+                        <span className="text-slate-500"> (scheduled for {clockTime(t.sentScheduledFor)})</span>
+                      )}
+                    </>
+                  )}
                   {t.state === "upcoming" && <>🔒 Opens in {fmtGap(t.opensIn)} · <span className="text-indigo-600">click to schedule</span></>}
                   {t.state === "scheduled" && t.scheduled?.scheduledFor && <span className="text-indigo-600">⏰ Will send at {clockTime(t.scheduled.scheduledFor)}</span>}
                   {live && <>⏳ Closes in {fmtGap(t.closesIn)}</>}

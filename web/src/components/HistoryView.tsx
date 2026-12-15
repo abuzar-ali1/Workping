@@ -123,7 +123,7 @@ export default function HistoryView({ userId }: { userId?: string }) {
                       <p className={`whitespace-pre-wrap text-sm text-slate-600 ${isOpen ? "" : "line-clamp-3"}`}>{r.polishedText || r.rawText}</p>
                       <div className="mt-2 flex items-center justify-between text-xs text-slate-400">
                         <span>
-                          {r.status === "SENT" ? `Sent ${time(r.sentAt)}` : r.status === "SCHEDULED" ? `Will send ${time(r.scheduledFor)}` : `Written ${time(r.createdAt)}`}
+                          {r.status === "SENT" ? `Sent ${time(r.sentAt)}${lateBy(r) ? ` (scheduled for ${time(r.scheduledFor)})` : ""}` : r.status === "SCHEDULED" ? `Will send ${time(r.scheduledFor)}` : `Written ${time(r.createdAt)}`}
                           {r.attempts > 1 && ` · ${r.attempts} tries`}
                         </span>
                         <button className="font-semibold text-emerald-700 transition hover:text-emerald-900" onClick={() => setOpen(isOpen ? null : key)}>
@@ -205,4 +205,11 @@ function Pill({ r }: { r: Rep | null }) {
   if (r.status === "SCHEDULED") return <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-semibold text-indigo-700">Scheduled</span>;
   if (r.status === "FAILED") return <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-700">Failed</span>;
   return <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-700">Pending</span>;
+}
+
+/** Minutes a scheduled report went out after its time (e.g. the internet was down), or 0. */
+function lateBy(r: { sentAt: string | null; scheduledFor: string | null }) {
+  if (!r.sentAt || !r.scheduledFor) return 0;
+  const m = Math.round((Date.parse(r.sentAt) - Date.parse(r.scheduledFor)) / 60000);
+  return m >= 2 ? m : 0;
 }

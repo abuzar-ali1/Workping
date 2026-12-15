@@ -137,7 +137,9 @@ function Board() {
 
   const cell = (r: R, key: string) => {
     const cls = r?.status === "SENT" ? "bg-emerald-100 text-emerald-700 hover:bg-emerald-200" : r?.status === "FAILED" ? "bg-red-100 text-red-700 hover:bg-red-200" : r?.status === "SCHEDULED" ? "bg-indigo-100 text-indigo-700 hover:bg-indigo-200" : r ? "bg-amber-100 text-amber-700 hover:bg-amber-200" : "bg-slate-100 text-slate-400";
-    const label = r?.status === "SENT" ? `✓ ${r.sentAt ? new Date(r.sentAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "Sent"}` : r?.status === "FAILED" ? "Failed" : r?.status === "SCHEDULED" ? `⏰ ${r.scheduledFor ? new Date(r.scheduledFor).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "Scheduled"}` : r ? "Pending" : "Missing";
+    const hm = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const late = r?.status === "SENT" && r.sentAt && r.scheduledFor && Date.parse(r.sentAt) - Date.parse(r.scheduledFor) >= 2 * 60000;
+    const label = r?.status === "SENT" ? `✓ ${r.sentAt ? hm(r.sentAt) : "Sent"}${late ? ` (⏰ ${hm(r.scheduledFor!)})` : ""}` : r?.status === "FAILED" ? "Failed" : r?.status === "SCHEDULED" ? `⏰ ${r.scheduledFor ? new Date(r.scheduledFor).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "Scheduled"}` : r ? "Pending" : "Missing";
     return (
       <button disabled={!r} onClick={() => setOpen(open === key ? null : key)} className={`rounded-full px-2.5 py-1 text-xs font-semibold transition ${cls} ${open === key ? "ring-2 ring-emerald-500 ring-offset-1" : ""}`}>
         {label}

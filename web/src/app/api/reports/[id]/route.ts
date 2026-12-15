@@ -6,6 +6,8 @@ import { fail, json, requireUser } from "@/lib/api";
 const Body = z.object({
   status: z.enum(["SENT", "FAILED"]),
   error: z.string().max(500).optional(),
+  // When it really went out (the extension sends this if it could only tell WorkPing later, e.g. after the internet came back).
+  sentAt: z.string().datetime().optional(),
 });
 
 // The web app reports back whether the extension managed to send the message.
@@ -19,11 +21,19 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   const report = await db.report.findUnique({ where: { id } });
   if (!report || report.userId !== user.id) return fail("Report not found.", 404);
 
+  // The real send time: never in the future, never before the report was written.
+  let sentAt = new Date();
+  if (parsed.data.sentAt) {
+    const t = new Date(parsed.data.sentAt);
+    if (t.getTime() < sentAt.getTime() && t.getTime() >= report.createdAt.getTime() - 60 * 1000) sentAt = t;
+  }
+
   if (parsed.data.status === "SENT") {
     const s = await getSettings();
-    const { day } = nowInZone(s.timezone);
-    const fresh = Date.now() - report.createdAt.getTime() < 15 * 60 * 1000;
-    const stillOpen = report.day === day && openSlot(s) === report.slot;
+    // Checked at the moment it was sent, so a report that went out in time still counts if WorkPing hears about it late.
+    const at = nowInZone(s.timezone, sentAt);
+    const fresh = sentAt.getTime() - report.createdAt.getTime() < 15 * 60 * 1000;
+    const stillOpen = report.day === at.day && openSlot(s, at.minutes) === report.slot;
     if (!fresh && !stillOpen) return fail(closedMessage(report.slot as Slot, s), 409);
   }
 
@@ -32,7 +42,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     data: {
       status: parsed.data.status,
       error: parsed.data.error ?? "",
-      sentAt: parsed.data.status === "SENT" ? new Date() : null,
+      sentAt: parsed.data.status === "SENT" ? sentAt : null,
     },
   });
   return json({ report: updated });

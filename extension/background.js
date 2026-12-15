@@ -326,14 +326,87 @@ async function slotOnServer(cfg, slot) {
 /* picked, through their own WhatsApp Web.                             */
 /* ------------------------------------------------------------------ */
 
+// No internet at the scheduled time? Try again every minute, for up to this long. Once the internet is back
+// the report goes out and WorkPing records the real time it was sent.
+const RETRY_EVERY_MS = 60 * 1000;
+const RETRY_FOR_MS = 6 * 60 * 60 * 1000;
+
+// Results that couldn't be told to WorkPing yet (the internet dropped right after sending), by report id.
+// They are sent again every minute, and a report with a result waiting here is never sent a second time.
+async function pendingResults() {
+  return (await chrome.storage.local.get("pendingResults")).pendingResults || {};
+}
+
+async function tellServer(cfg, id, result) {
+  try {
+    const res = await fetch(`${cfg.appUrl}/api/reports/${id}`, {
+      method: "PATCH",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(result),
+    });
+    // 4xx (e.g. the report was deleted): nothing more to do. 5xx / no answer: try again later.
+    return res.ok || (res.status >= 400 && res.status < 500);
+  } catch {
+    return false;
+  }
+}
+
+async function saveResult(cfg, id, result) {
+  if (await tellServer(cfg, id, result)) return;
+  const pending = await pendingResults();
+  pending[id] = result;
+  await chrome.storage.local.set({ pendingResults: pending });
+  await chrome.alarms.create("flush-results", { when: Date.now() + RETRY_EVERY_MS });
+}
+
+async function flushResults() {
+  const cfg = await getConfig();
+  const pending = await pendingResults();
+  for (const [id, result] of Object.entries(pending)) {
+    if (await tellServer(cfg, id, result)) delete pending[id];
+  }
+  await chrome.storage.local.set({ pendingResults: pending });
+  if (Object.keys(pending).length) await chrome.alarms.create("flush-results", { when: Date.now() + RETRY_EVERY_MS });
+}
+
+// Plans another try for a scheduled report that couldn't go out (no internet). Tells the employee once.
+async function retryLater(id, why) {
+  const key = `retry-${id}`;
+  const first = (await chrome.storage.local.get(key))[key] || Date.now();
+  if (Date.now() - first > RETRY_FOR_MS) {
+    await chrome.storage.local.remove(key);
+    return;
+  }
+  await chrome.storage.local.set({ [key]: first });
+  await chrome.alarms.create(`send-${id}`, { when: Date.now() + RETRY_EVERY_MS });
+  if (!(await chrome.storage.local.get(`told-${id}`))[`told-${id}`]) {
+    await chrome.storage.local.set({ [`told-${id}`]: true });
+    chrome.notifications.create(`sched-${id}`, {
+      type: "basic",
+      iconUrl: "icons/icon128.png",
+      title: "⏳ Scheduled report is waiting for the internet",
+      message: `${why} It will be sent automatically as soon as you're back online. Keep Chrome open.`,
+      contextMessage: "WorkPing",
+      priority: 1,
+    });
+  }
+}
+
+async function forgetRetry(id) {
+  await chrome.storage.local.remove([`retry-${id}`, `told-${id}`]);
+}
+
 // Make one alarm per scheduled report of today (and remove alarms of cancelled ones).
 async function syncScheduled() {
   const cfg = await getConfig();
+  if (Object.keys(await pendingResults()).length) await flushResults();
   const data = await serverReports(cfg);
   if (!data) return { ok: false };
+  const pending = await pendingResults();
   const want = new Map();
   for (const r of data.reports || []) {
-    if (r.status === "SCHEDULED" && r.scheduledFor) want.set(`send-${r.id}`, Math.max(Date.parse(r.scheduledFor), Date.now() + 2000));
+    if (r.status === "SCHEDULED" && r.scheduledFor && !pending[r.id]) want.set(`send-${r.id}`, Math.max(Date.parse(r.scheduledFor), Date.now() + 2000));
   }
   for (const a of await chrome.alarms.getAll()) {
     if (a.name.startsWith("send-") && !want.has(a.name)) await chrome.alarms.clear(a.name);
@@ -348,19 +421,24 @@ async function sendScheduled(id) {
   sendingNow.add(id);
   try {
     const cfg = await getConfig();
+    // Already sent, only waiting to tell WorkPing: never send it twice.
+    if ((await pendingResults())[id]) return flushResults();
+    if (!navigator.onLine) return retryLater(id, "There's no internet right now.");
     const data = await serverReports(cfg);
+    if (!data) return retryLater(id, "WorkPing can't be reached (no internet?).");
     const r = (data?.reports || []).find((x) => x.id === id);
-    if (!r || r.status !== "SCHEDULED") return; // cancelled, already sent, or replaced
+    if (!r || r.status !== "SCHEDULED") return forgetRetry(id); // cancelled, already sent, replaced, or its time window closed
 
     const [prev] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []);
     const result = await sendReport({ groupName: r.groupName, message: r.finalMessage, autoSend: data.autoSend !== false }, null);
+    // WhatsApp Web didn't load (usually the internet dropped): try again in a minute instead of giving up.
+    if (!result?.ok && (result?.code === "TIMEOUT" || !navigator.onLine)) return retryLater(id, "WhatsApp Web couldn't load.");
+    await forgetRetry(id);
 
-    await fetch(`${cfg.appUrl}/api/reports/${id}`, {
-      method: "PATCH",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(result && result.ok ? { status: "SENT" } : { status: "FAILED", error: (result && result.code) || "FAILED" }),
-    }).catch(() => {});
+    // sentAt = the moment it really went out, even if WorkPing only hears about it later.
+    await saveResult(cfg, id, result && result.ok
+      ? { status: "SENT", sentAt: new Date().toISOString() }
+      : { status: "FAILED", error: (result && result.code) || "FAILED" });
 
     const name = SLOTS[r.slot]?.name || "Report";
     if (result && result.ok) {
@@ -597,6 +675,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (alarm.name.startsWith("snooze-")) return remindAgain(alarm.name.slice(7));
   if (alarm.name.startsWith("warn-")) return warn(alarm.name.slice(5));
   if (alarm.name.startsWith("send-")) return sendScheduled(alarm.name.slice(5));
+  if (alarm.name === "flush-results") return flushResults();
   if (alarm.name.startsWith("slot-")) {
     const slot = alarm.name.slice(5);
     const cfg = await getConfig();
