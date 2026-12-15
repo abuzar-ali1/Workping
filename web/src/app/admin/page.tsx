@@ -20,7 +20,7 @@ type Tab = "board" | "history" | "checklist" | "people" | "settings";
 const TABS: { id: Tab; label: string; short: string; icon: string }[] = [
   { id: "board", label: "Today's reports", short: "Today", icon: "📊" },
   { id: "history", label: "History", short: "History", icon: "🗂️" },
-  { id: "checklist", label: "Checklist", short: "Checks", icon: "📋" },
+  { id: "checklist", label: "Checklist", short: "Checklist", icon: "📋" },
   { id: "people", label: "Employees", short: "People", icon: "👥" },
   { id: "settings", label: "Settings", short: "Settings", icon: "⚙️" },
 ];
@@ -42,6 +42,9 @@ export default function AdminPage() {
       const u = data.user as User;
       if (u.role !== "ADMIN") return router.replace("/");
       setMe(u);
+      // /admin?tab=checklist opens that tab (links from the Checklist page).
+      const t = new URLSearchParams(location.search).get("tab");
+      if (TABS.some((x) => x.id === t)) setTab(t as Tab);
     })();
   }, [router]);
 
@@ -565,7 +568,7 @@ function AdminChecklist() {
       const cd = await c.json().catch(() => ({}));
       if (!u.ok || !c.ok) return setMsg({ text: ud.error || cd.error || "Could not load the checklist.", ok: false });
       setUsers((ud.users as User[]).filter((x) => x.active));
-      setUserIds(cd.userIds);
+      setUserIds((cd.userIds as string[]).slice(0, 1));
       setItems(cd.items);
       setDefaults(cd.defaults);
       if (cd.userIds[0]) setViewId(cd.userIds[0]);
@@ -590,7 +593,7 @@ function AdminChecklist() {
     const r = await apiFetch("/api/admin/checklist", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ userIds, items }) });
     setBusy(false);
     const d = await r.json().catch(() => ({}));
-    setMsg(r.ok ? { text: "Saved. The checklist shows for the ticked people (they may need to reopen the app).", ok: true } : { text: d.error || "Could not save.", ok: false });
+    setMsg(r.ok ? { text: "Saved. The employee sees Checklist in the top menu (they may need to reopen the app).", ok: true } : { text: d.error || "Could not save.", ok: false });
     if (r.ok && !userIds.includes(viewId)) setViewId(userIds[0] ?? "");
   }
 
@@ -601,16 +604,14 @@ function AdminChecklist() {
     <section className="space-y-4">
       <form onSubmit={save} className="card p-5">
         <h2 className="text-lg font-bold">📋 Daily office checklist</h2>
-        <p className="mb-4 text-sm text-slate-500">Only the people ticked here see the checklist. Admins see everyone&apos;s results below.</p>
-        <p className="label">Who does the checklist</p>
-        <div className="mb-4 flex flex-wrap gap-2">
-          {users.map((u) => (
-            <label key={u.id} className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-sm ${userIds.includes(u.id) ? "border-emerald-500 bg-emerald-50" : "border-slate-200"}`}>
-              <input type="checkbox" checked={userIds.includes(u.id)} onChange={(e) => setUserIds((ids) => (e.target.checked ? [...ids, u.id] : ids.filter((x) => x !== u.id)))} />
-              {u.name}
-            </label>
+        <p className="mb-4 text-sm text-slate-500">One employee checks the office every day. Only that employee and admins see the checklist.</p>
+        <label className="label">Employee who does the checklist</label>
+        <select className="input mb-4" value={userIds[0] ?? ""} onChange={(e) => setUserIds(e.target.value ? [e.target.value] : [])}>
+          <option value="">Nobody (checklist off)</option>
+          {users.filter((u) => u.role === "EMPLOYEE").map((u) => (
+            <option key={u.id} value={u.id}>{u.name}</option>
           ))}
-        </div>
+        </select>
         <p className="label">Things to check</p>
         <ul className="mb-3 divide-y divide-slate-100 rounded-xl border border-slate-200">
           {items.map((it) => (
@@ -648,7 +649,7 @@ function AdminChecklist() {
         )}
       </div>
       {userIds.length === 0 ? (
-        <p className="card p-5 text-sm text-slate-500">Tick someone above and save to start the daily checklist.</p>
+        <p className="card p-5 text-sm text-slate-500">Choose the employee above and press Save to start the daily checklist.</p>
       ) : view ? (
         <ChecklistHistory key={viewId} history={view.history} today={view.today} />
       ) : (

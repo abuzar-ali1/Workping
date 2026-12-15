@@ -16,7 +16,7 @@ export async function GET(req: Request) {
 }
 
 const Put = z.object({
-  userIds: z.array(z.string()).max(50),
+  userIds: z.array(z.string()).max(1, "The checklist is done by one employee."), // one employee (or nobody)
   items: z.array(z.string().trim().min(1).max(80)).min(1, "Add at least one thing to check.").max(40),
 });
 

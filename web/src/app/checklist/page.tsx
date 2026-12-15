@@ -1,13 +1,17 @@
 "use client";
 import { apiFetch } from "@/lib/http";
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Header from "@/components/Header";
 import { AddChecklistItem, ChecklistForm, ChecklistHistory, type ChecklistDay } from "@/components/Checklist";
 import { HeroBg, PageSkeleton } from "@/components/ui";
 
 type User = { id: string; name: string; role: string; checklist?: boolean };
-type Data = { assigned: false } | { assigned: true; today: string; items: string[]; history: ChecklistDay[] };
+type Data =
+  | { role: "none" }
+  | { role: "doer"; today: string; items: string[]; history: ChecklistDay[] }
+  | { role: "admin"; today: string; items: string[]; doer: { id: string; name: string } | null; history: ChecklistDay[] };
 
 export default function ChecklistPage() {
   const router = useRouter();
@@ -33,7 +37,15 @@ export default function ChecklistPage() {
   }, [router, load]);
 
   if (!user || (!data && !error)) return <PageSkeleton aside={false} />;
-  const todayDone = data?.assigned ? data.history.find((h) => h.day === data.today) : undefined;
+  const today = data && data.role !== "none" ? data.history.find((h) => h.day === data.today) : undefined;
+
+  async function addItem(item: string) {
+    const r = await apiFetch("/api/checklist/items", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ item }) });
+    if (!r.ok) return (await r.json().catch(() => ({}))).error || "Could not add it.";
+    setJustSent(false);
+    await load();
+    return "";
+  }
 
   return (
     <>
@@ -42,40 +54,75 @@ export default function ChecklistPage() {
         <HeroBg />
         <div className="relative mx-auto max-w-3xl px-4">
           <h1 className="animate-fade-up text-2xl font-extrabold tracking-tight sm:text-4xl">Daily office checklist</h1>
-          <p className="mt-1.5 animate-fade-up text-emerald-100 [animation-delay:80ms]">Check the office every morning and submit it once a day.</p>
+          <p className="mt-1.5 animate-fade-up text-emerald-100 [animation-delay:80ms]">
+            {data?.role === "admin"
+              ? data.doer ? `Done every day by ${data.doer.name}. See what was done and what was missing.` : "Choose the employee who checks the office every day."
+              : "Tick what's done in the office and save it, once a day."}
+          </p>
         </div>
       </div>
       <main className="relative mx-auto -mt-14 max-w-3xl space-y-5 px-4 pb-10">
         {error && <p className="card p-5 text-sm text-red-700">{error}</p>}
-        {data && !data.assigned && (
-          <p className="card p-6 text-center text-slate-600">The daily checklist isn&apos;t assigned to you. An admin can assign it in Admin → Checklist.</p>
+
+        {data?.role === "none" && (
+          <p className="card p-6 text-center text-slate-600">The daily checklist is done by another employee.</p>
         )}
-        {data?.assigned && (
+
+        {data?.role === "doer" && (
           <>
             {justSent && (
               <p className="card animate-pop border-emerald-200 bg-emerald-50 p-4 font-semibold text-emerald-900">
                 ✅ Saved.{" "}
-                {todayDone && todayDone.results.every((r) => r.ok)
+                {today && today.results.every((r) => r.ok)
                   ? "Everything is done."
-                  : `Not done: ${todayDone?.results.filter((r) => !r.ok).map((r) => r.item).join(", ")}.`}
+                  : `Not done: ${today?.results.filter((r) => !r.ok).map((r) => r.item).join(", ")}.`}
               </p>
             )}
-            <ChecklistForm key={`${todayDone?.at ?? "new"}-${data.items.length}`} items={data.items} saved={todayDone} onDone={() => { setJustSent(true); void load(); }} />
+            <ChecklistForm key={`${today?.at ?? "new"}-${data.items.length}`} items={data.items} saved={today} onDone={() => { setJustSent(true); void load(); }} />
             <section className="card p-5">
-              <AddChecklistItem
-                label="Something missing from the list? Add it"
-                onAdd={async (item) => {
-                  const r = await apiFetch("/api/checklist/items", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ item }) });
-                  if (!r.ok) return (await r.json().catch(() => ({}))).error || "Could not add it.";
-                  setJustSent(false);
-                  await load();
-                  return "";
-                }}
-              />
-              <p className="mt-2 text-xs text-slate-400">It appears in the list above for every day from now on. Only an admin can remove things.</p>
+              <AddChecklistItem label="Something missing from the list? Add it" onAdd={addItem} />
+              <p className="mt-2 text-xs text-slate-400">It appears in the list above for every day from now on.</p>
             </section>
             <ChecklistHistory history={data.history} today={data.today} />
           </>
+        )}
+
+        {data?.role === "admin" && (
+          !data.doer ? (
+            <div className="card p-6 text-center">
+              <p className="text-slate-600">No employee does the checklist yet.</p>
+              <Link href="/admin?tab=checklist" className="btn-primary mt-4 inline-flex">Choose the employee</Link>
+            </div>
+          ) : (
+            <>
+              <section className="card p-5">
+                <h2 className="text-lg font-bold">📋 Today</h2>
+                {!today ? (
+                  <p className="mt-1 text-slate-600">{data.doer.name} hasn&apos;t saved today&apos;s checklist yet.</p>
+                ) : (
+                  <>
+                    <p className="mt-1 text-sm text-slate-500">
+                      Saved by {data.doer.name} at {new Date(today.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+                    </p>
+                    <ul className="mt-3 grid gap-1.5 sm:grid-cols-2">
+                      {today.results.map((r) => (
+                        <li key={r.item} className={`rounded-lg px-3 py-2 text-sm font-medium ${r.ok ? "bg-emerald-50 text-emerald-900" : "bg-red-50 text-red-700"}`}>
+                          {r.ok ? "✓" : "✗"} {r.item}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </section>
+              <section className="card p-5">
+                <AddChecklistItem label="Add something to the office checklist" onAdd={addItem} />
+                <p className="mt-2 text-xs text-slate-400">
+                  {data.doer.name} sees it in the list from now on. To remove items or change the employee: <Link href="/admin?tab=checklist" className="font-semibold text-emerald-700 hover:underline">Admin → Checklist</Link>.
+                </p>
+              </section>
+              <ChecklistHistory history={data.history} today={data.today} />
+            </>
+          )
         )}
       </main>
     </>

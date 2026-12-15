@@ -4,16 +4,22 @@ import { db, getSettings } from "@/lib/db";
 import { nowInZone } from "@/lib/time";
 import { checklistHistory, getChecklistSetup } from "@/lib/checklist";
 
-// The checklist for the person it's assigned to: today's list, whether today is done, and the last 30 days.
+// The checklist page. The employee who does it: today's list and her last 30 days.
+// Admins: who does it, the list, and that employee's last 30 days. Everyone else: nothing.
 export async function GET() {
   const { user, res } = await requireUser();
   if (res) return res;
   const setup = await getChecklistSetup();
-  if (!setup.userIds.includes(user.id)) return json({ assigned: false });
-  const s = await getSettings();
-  const today = nowInZone(s.timezone).day;
-  const history = await checklistHistory(user.id, today);
-  return json({ assigned: true, today, items: setup.items, history });
+  const today = nowInZone((await getSettings()).timezone).day;
+  if (setup.userIds.includes(user.id)) {
+    return json({ role: "doer", today, items: setup.items, history: await checklistHistory(user.id, today) });
+  }
+  if (user.role === "ADMIN") {
+    const doerId = setup.userIds[0];
+    const doer = doerId ? await db.user.findUnique({ where: { id: doerId }, select: { id: true, name: true } }) : null;
+    return json({ role: "admin", today, items: setup.items, doer, history: doer ? await checklistHistory(doer.id, today) : [] });
+  }
+  return json({ role: "none" });
 }
 
 const Submit = z.object({
