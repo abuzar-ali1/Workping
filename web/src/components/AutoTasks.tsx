@@ -7,7 +7,7 @@ import { apiFetch } from "@/lib/http";
 import { Spinner } from "@/components/ui";
 
 type SlotInfo = { status: string; at: string | null; sentAt: string | null; ticked: boolean; done: number[]; message: string };
-type TasksData = { on: boolean; midAt: string; endAt: string; today: { tasks: string[]; mid: SlotInfo; end: SlotInfo } | null };
+type TasksData = { on: boolean; midAt: string; endAt: string; today: { tasks: { label: string; extra: boolean }[]; mid: SlotInfo; end: SlotInfo } | null };
 
 const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
@@ -95,6 +95,8 @@ export function TaskCheck({ data, reload }: { data: TasksData | null; reload: ()
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [showText, setShowText] = useState(false);
+  const [extra, setExtra] = useState("");
+  const [adding, setAdding] = useState(false);
   const infoKey = info ? `${slot}-${info.done.join(",")}` : "";
   useEffect(() => { if (info) setTicked(info.done); }, [infoKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -109,6 +111,18 @@ export function TaskCheck({ data, reload }: { data: TasksData | null; reload: ()
     if (!r || !r.ok) return setMsg({ text: (await r?.json().catch(() => ({})))?.error || "Could not save.", ok: false });
     setMsg({ text: `Saved. Your ${label} report is updated.`, ok: true });
     reload();
+  }
+
+  // A task given during the day (by the boss / a head). The AI makes it clear; at the end of the day it goes as done.
+  async function changeExtra(body: { add: string } | { remove: number }) {
+    setAdding(true);
+    setMsg(null);
+    const r = await apiFetch("/api/tasks", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+    setAdding(false);
+    if (!r || !r.ok) return setMsg({ text: (await r?.json().catch(() => ({})))?.error || "Could not save.", ok: false });
+    if ("add" in body) setExtra("");
+    setMsg({ text: "add" in body ? "Added. It's in your reports now." : "Removed.", ok: true });
+    await reload();
   }
 
   return (
@@ -130,13 +144,35 @@ export function TaskCheck({ data, reload }: { data: TasksData | null; reload: ()
             <li key={i}>
               <label className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 transition ${on ? "border-emerald-300 bg-emerald-50" : "border-amber-200 bg-amber-50/40 hover:bg-amber-50"}`}>
                 <input type="checkbox" className="h-5 w-5 shrink-0 cursor-pointer accent-emerald-600" checked={on} onChange={(e) => setTicked((x) => (e.target.checked ? [...x, i] : x.filter((y) => y !== i)))} />
-                <span className="flex-1 text-sm font-medium">{t}</span>
+                <span className="flex-1 text-sm font-medium">
+                  {t.extra && <span className="mr-1.5 rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-bold text-violet-700">EXTRA</span>}
+                  {t.label}
+                </span>
+                {t.extra && (
+                  <button type="button" className="shrink-0 text-xs font-semibold text-slate-400 hover:text-red-600" disabled={adding} onClick={(e) => { e.preventDefault(); if (confirm(`Remove "${t.label}"?`)) changeExtra({ remove: i }); }}>✕</button>
+                )}
                 <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-bold ${on ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}`}>{on ? "✓ Done" : "⏳ In progress"}</span>
               </label>
             </li>
           );
         })}
       </ul>
+      <div className="mt-3 rounded-xl border border-dashed border-violet-300 bg-violet-50/40 p-3">
+        <label className="text-sm font-semibold text-violet-900" htmlFor="extra-task">➕ Extra work given today (by your boss or a head)</label>
+        <div className="mt-2 flex gap-2">
+          <input
+            id="extra-task"
+            className="input flex-1"
+            placeholder="e.g. Sir ne ABC ki quotation banane ko kaha"
+            value={extra}
+            disabled={adding}
+            onChange={(e) => setExtra(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter" && extra.trim()) { e.preventDefault(); changeExtra({ add: extra }); } }}
+          />
+          <button type="button" className="btn-secondary shrink-0" disabled={adding || !extra.trim()} onClick={() => changeExtra({ add: extra })}>{adding ? <Spinner /> : "+ Add"}</button>
+        </div>
+        <p className="mt-1.5 text-xs text-slate-500">The AI writes it clearly. At mid-day it shows as in progress (tick it if it&apos;s done); at the end of the day it goes as done with the rest.</p>
+      </div>
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <button className="btn-primary" disabled={saving} onClick={save}>{saving ? <><Spinner /> Saving…</> : info.ticked ? "Save changes" : "Save"}</button>
         <button type="button" className="text-sm font-semibold text-slate-600 hover:underline" onClick={() => setShowText((x) => !x)}>{showText ? "Hide" : "See"} the report that will go</button>

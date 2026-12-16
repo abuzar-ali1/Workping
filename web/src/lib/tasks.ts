@@ -10,7 +10,8 @@ import { db, getSettings } from "./db";
 import { askAI } from "./polish";
 import { buildWhatsAppMessage, nowInZone, slotWindows, toMinutes, zonedTime, type ScheduleTimes } from "./time";
 
-export type Task = { label: string; done: string; doing: string };
+export type Task = { label: string; done: string; doing: string; extra?: boolean };
+export const MAX_TASKS = 30;
 export type AutoSlot = "MID" | "END";
 
 const SYSTEM = `You turn an employee's morning work plan into a list of their tasks for today.
@@ -24,21 +25,21 @@ Return ONLY a JSON array, no other text. One object per task, in the same order 
 
 Clarify each task a little so it doesn't read like a bare one-word task: say what it is and who or what it is for, using only what the employee wrote.
 Never invent clients, numbers, names, results or extra steps (do not add things like "and shared it for review" or "and sent it over" unless the employee wrote them). If the plan is in Roman Urdu or Urdu, write in clear English.
-Keep every task; do not merge different tasks; at most 12 tasks. No emojis.`;
+Keep every task, however many there are (it can be 1 or 20); do not merge different tasks and do not drop any. No emojis.`;
 
 /** The tasks in the morning report. Uses the AI; if that fails, each bullet/line becomes a task as written. */
 export async function extractTasks(text: string): Promise<Task[]> {
   try {
     const out = await Promise.race([
       askAI(SYSTEM, `Morning plan:\n<plan>\n${text}\n</plan>`),
-      new Promise<string>((_, no) => setTimeout(() => no(new Error("slow")), 25_000)),
+      new Promise<string>((_, no) => setTimeout(() => no(new Error("slow")), 45_000)),
     ]);
     const json = out.slice(out.indexOf("["), out.lastIndexOf("]") + 1);
     const list = (JSON.parse(json) as Partial<Task>[])
       .map((t) => ({ label: clean(t.label), done: clean(t.done), doing: clean(t.doing) }))
       .filter((t) => t.label)
       .map((t) => ({ label: t.label, done: t.done || t.label, doing: t.doing || t.label }))
-      .slice(0, 12);
+      .slice(0, MAX_TASKS);
     if (list.length) return list;
   } catch {
     // fall back to the lines below
@@ -47,7 +48,7 @@ export async function extractTasks(text: string): Promise<Task[]> {
     .split(/\n+/)
     .map((l) => clean(l.replace(/^\s*(?:[•\-*·]|\d+[.)])\s*/, "")))
     .filter(Boolean)
-    .slice(0, 12)
+    .slice(0, MAX_TASKS)
     .map((l) => ({ label: l, done: l, doing: l }));
 }
 
@@ -194,4 +195,51 @@ export async function rescheduleToday(user: User) {
     const newId = await writeReport(user, { tasks: parseTasks(plan.tasks), done, reportId: "" }, slot, day);
     await db.taskPlan.update({ where: { id: plan.id }, data: { [key]: newId } });
   }
+}
+
+/** Rewrite both waiting auto reports from the plan as it is now. */
+async function rewriteBoth(user: User, day: string, planId: string) {
+  const plan = await db.taskPlan.findUniqueOrThrow({ where: { id: planId } });
+  const tasks = parseTasks(plan.tasks);
+  const midReportId = await writeReport(user, { tasks, done: parseDone(plan.midDone), reportId: plan.midReportId }, "MID", day);
+  const endReportId = await writeReport(user, { tasks, done: parseDone(plan.endDone), reportId: plan.endReportId }, "END", day);
+  await db.taskPlan.update({ where: { id: planId }, data: { midReportId, endReportId } });
+}
+
+/** A new task given during the day (by the boss / a head): the AI clarifies it and it is added to today's list.
+ *  Mid-day: it shows as in progress (unless ticked). End of day: it goes as done, like every other task. */
+export async function addExtraTask(user: User, day: string, text: string) {
+  const plan = await db.taskPlan.findUnique({ where: { userId_day: { userId: user.id, day } } });
+  if (!plan) return "There are no tasks for today yet. Send your morning report first.";
+  const tasks = parseTasks(plan.tasks);
+  if (tasks.length >= MAX_TASKS) return `You can have up to ${MAX_TASKS} tasks in a day.`;
+  const added = (await extractTasks(text)).slice(0, MAX_TASKS - tasks.length).map((t) => ({ ...t, extra: true }));
+  if (!added.length) return "Write the task first.";
+  const all = [...tasks, ...added];
+  const newIdx = added.map((_, i) => tasks.length + i);
+  const endDone = parseDone(plan.endDone);
+  await db.taskPlan.update({
+    where: { id: plan.id },
+    data: { tasks: JSON.stringify(all), ...(endDone ? { endDone: JSON.stringify([...endDone, ...newIdx]) } : {}) },
+  });
+  await rewriteBoth(user, day, plan.id);
+  return null;
+}
+
+/** Remove an extra task (only ones added during the day; the morning tasks stay). */
+export async function removeExtraTask(user: User, day: string, index: number) {
+  const plan = await db.taskPlan.findUnique({ where: { userId_day: { userId: user.id, day } } });
+  if (!plan) return "There are no tasks for today.";
+  const tasks = parseTasks(plan.tasks);
+  if (!tasks[index]?.extra) return "Only extra tasks can be removed.";
+  const shift = (json: string) => {
+    const d = parseDone(json);
+    return d ? JSON.stringify(d.filter((i) => i !== index).map((i) => (i > index ? i - 1 : i))) : "";
+  };
+  await db.taskPlan.update({
+    where: { id: plan.id },
+    data: { tasks: JSON.stringify(tasks.filter((_, i) => i !== index)), midDone: shift(plan.midDone), endDone: shift(plan.endDone) },
+  });
+  await rewriteBoth(user, day, plan.id);
+  return null;
 }

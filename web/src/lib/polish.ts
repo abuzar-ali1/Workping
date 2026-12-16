@@ -54,7 +54,7 @@ async function polishWithGemini(userText: string, system = SYSTEM): Promise<stri
       body: JSON.stringify({
         system_instruction: { parts: [{ text: system }] },
         contents: [{ role: "user", parts: [{ text: userText }] }],
-        generationConfig: { temperature: 0.3, maxOutputTokens: 2048 },
+        generationConfig: { temperature: 0.3, maxOutputTokens: 4096 },
       }),
       signal: AbortSignal.timeout(45_000),
     });
@@ -92,7 +92,7 @@ async function polishWithClaude(userText: string, system = SYSTEM): Promise<stri
   try {
     response = await claude.beta.messages.create({
       model: process.env.CLAUDE_MODEL || "claude-opus-5-5",
-      max_tokens: 2000,
+      max_tokens: 4000,
       output_config: { effort: "low" },
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { db, getSettings, tidyReports } from "@/lib/db";
 import { fail, json, requireUser } from "@/lib/api";
 import { nowInZone } from "@/lib/time";
-import { autoTime, defaultDone, parseDone, parseTasks, rescheduleToday, saveTicks, timeProblem } from "@/lib/tasks";
+import { addExtraTask, autoTime, defaultDone, parseDone, parseTasks, removeExtraTask, rescheduleToday, saveTicks, timeProblem } from "@/lib/tasks";
 
 export async function GET() {
   const { user, res } = await requireUser();
@@ -28,7 +28,7 @@ export async function GET() {
         message: r?.polishedText ?? "",
       };
     };
-    today = { tasks: tasks.map((t) => t.label), mid: slot("MID"), end: slot("END") };
+    today = { tasks: tasks.map((t) => ({ label: t.label, extra: !!t.extra })), mid: slot("MID"), end: slot("END") };
   }
   return json({
     on: user.autoTasks,
@@ -74,5 +74,23 @@ export async function POST(req: Request) {
   const { day } = nowInZone(s.timezone);
   const id = await saveTicks(user, day, parsed.data.slot, parsed.data.done);
   if (id === null) return fail("There are no tasks for today yet. Send your morning report first.", 404);
+  return json({ ok: true });
+}
+
+const Extra = z.union([
+  z.object({ add: z.string().trim().min(1, "Write the task first.").max(1000) }),
+  z.object({ remove: z.number().int().min(0) }),
+]);
+
+// Add a task given during the day (the AI clarifies it), or remove one of those extra tasks.
+export async function PUT(req: Request) {
+  const { user, res } = await requireUser();
+  if (res) return res;
+  const parsed = Extra.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "Invalid request.");
+  const s = await getSettings();
+  const { day } = nowInZone(s.timezone);
+  const problem = "add" in parsed.data ? await addExtraTask(user, day, parsed.data.add) : await removeExtraTask(user, day, parsed.data.remove);
+  if (problem) return fail(problem);
   return json({ ok: true });
 }
