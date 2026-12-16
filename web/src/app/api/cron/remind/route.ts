@@ -88,9 +88,9 @@ export async function GET(req: Request) {
   // Auto reports from the morning tasks: 15 minutes before one goes out, ask the employee to tick what's done.
   const plans = await db.taskPlan.findMany({ where: { day } });
   for (const p of plans) {
-    for (const slot of ["MID", "END"] as const) {
-      const id = slot === "MID" ? p.midReportId : p.endReportId;
-      if (!id || (slot === "MID" ? p.midDone : p.endDone)) continue; // nothing waiting, or already ticked
+    for (const slot of ["MID"] as const) { // the end of day needs no ticking: everything goes as done
+      const id = p.midReportId;
+      if (!id || p.midDone) continue; // nothing waiting, or already ticked
       const r = await db.report.findUnique({ where: { id } });
       if (!r || r.status !== "SCHEDULED" || !r.scheduledFor) continue;
       const left = (r.scheduledFor.getTime() - Date.now()) / 60000;
@@ -111,7 +111,7 @@ export async function GET(req: Request) {
       const label = slot === "MID" ? "mid-day" : "end-of-day";
       const devices = await sendToUser(u.id, {
         title: `📝 Tick your done tasks – ${label} report`,
-        body: `Your ${label} report goes out in ${Math.max(1, Math.round(left))} min. Tap to tick what's done${slot === "MID" ? " (otherwise the first 2 tasks go as done)" : " (otherwise all tasks go as done)"}.`,
+        body: `Your ${label} report goes out in ${Math.max(1, Math.round(left))} min. Tap to tick what's done (otherwise all tasks go as in progress).`,
         url: "/#tasks",
         tag: `workping-tasks-${slot}`,
       });

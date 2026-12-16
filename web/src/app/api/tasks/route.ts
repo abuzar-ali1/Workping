@@ -20,6 +20,7 @@ export async function GET() {
       const r = reports.find((x) => x.id === (key === "MID" ? plan.midReportId : plan.endReportId));
       const ticked = parseDone(key === "MID" ? plan.midDone : plan.endDone);
       return {
+        id: r?.id ?? "",
         status: r?.status ?? "NONE", // SCHEDULED | SENT | FAILED | NONE (not made: already sent by hand, or its time passed)
         at: r?.scheduledFor ?? null,
         sentAt: r?.sentAt ?? null,
@@ -31,7 +32,8 @@ export async function GET() {
     today = { tasks: tasks.map((t) => ({ label: t.label, extra: !!t.extra })), mid: slot("MID"), end: slot("END") };
   }
   return json({
-    on: user.autoTasks,
+    allowed: user.autoTasksAllowed,
+    on: user.autoTasks && user.autoTasksAllowed,
     midAt: autoTime(user, s, "MID"),
     endAt: autoTime(user, s, "END"),
     today,
@@ -52,6 +54,7 @@ export async function PATCH(req: Request) {
   if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "Invalid request.");
   const s = await getSettings();
   const { on, midAt, endAt } = parsed.data;
+  if (!user.autoTasksAllowed) return fail("Auto reports are not turned on for you. Ask your admin.", 403);
   const problem = (midAt && timeProblem(s, "MID", midAt)) || (endAt && timeProblem(s, "END", endAt));
   if (problem) return fail(problem);
   const updated = await db.user.update({

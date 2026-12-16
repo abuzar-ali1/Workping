@@ -56,11 +56,13 @@ function clean(v: unknown) {
   return typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "";
 }
 
-/** If the employee doesn't tick anything: mid-day = the first 2 done (at least one left in progress), end of day = all done. */
+/** If the employee doesn't tick anything: mid-day = every task in progress, end of day = every task done. */
 export function defaultDone(slot: AutoSlot, n: number): number[] {
-  const count = slot === "END" ? n : Math.min(2, Math.max(0, n - 1));
-  return Array.from({ length: count }, (_, i) => i);
+  return slot === "END" ? Array.from({ length: n }, (_, i) => i) : [];
 }
+
+/** Auto reports are on only if the admin allowed them AND the employee's own switch is on. */
+export const autoOn = (u: Pick<User, "autoTasks" | "autoTasksAllowed">) => u.autoTasks && u.autoTasksAllowed;
 
 /** The report text for this slot: what's done and what's still in progress. */
 export function reportBody(tasks: Task[], done: number[], slot: AutoSlot) {
@@ -143,7 +145,7 @@ async function writeReport(user: User, plan: { tasks: Task[]; done: number[] | n
 
 /** Morning report sent: make today's task list and schedule the mid-day and end-of-day reports. */
 export async function planFromMorning(user: User, morningText: string, day: string) {
-  if (!user.autoTasks) return;
+  if (!autoOn(user)) return;
   const tasks = await extractTasks(morningText);
   if (!tasks.length) return;
   const old = await db.taskPlan.findUnique({ where: { userId_day: { userId: user.id, day } } });
@@ -180,7 +182,7 @@ export async function rescheduleToday(user: User) {
   for (const slot of ["MID", "END"] as const) {
     const key = slot === "MID" ? "midReportId" : "endReportId";
     const id = plan[key];
-    if (!user.autoTasks) {
+    if (!autoOn(user)) {
       if (id) await db.report.deleteMany({ where: { id, status: "SCHEDULED" } });
       continue;
     }

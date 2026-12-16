@@ -11,6 +11,7 @@ const Create = z.object({
   password: z.string().min(8, "Password must be at least 8 characters."),
   role: z.enum(["ADMIN", "EMPLOYEE"]).default("EMPLOYEE"),
   checklist: z.boolean().default(false), // can use the daily office checklist
+  autoReports: z.boolean().default(false), // auto mid-day / end-of-day reports from the morning tasks
 });
 
 export async function GET() {
@@ -18,7 +19,7 @@ export async function GET() {
   if (res) return res;
   const users = await db.user.findMany({ orderBy: [{ role: "asc" }, { name: "asc" }] });
   const access = await getChecklistSetup().then((s) => s.userIds, () => [] as string[]);
-  return json({ users: users.map((u) => ({ ...safeUser(u), checklist: access.includes(u.id) })) });
+  return json({ users: users.map((u) => ({ ...safeUser(u), checklist: access.includes(u.id), autoReports: u.autoTasksAllowed })) });
 }
 
 export async function POST(req: Request) {
@@ -34,8 +35,10 @@ export async function POST(req: Request) {
       email: d.email,
       role: d.role,
       passwordHash: await bcrypt.hash(d.password, 10),
+      autoTasksAllowed: d.autoReports,
+      autoTasks: d.autoReports,
     },
   });
   if (d.checklist) await setChecklistAccess(user.id, true);
-  return json({ user: { ...safeUser(user), checklist: d.checklist } }, 201);
+  return json({ user: { ...safeUser(user), checklist: d.checklist, autoReports: d.autoReports } }, 201);
 }

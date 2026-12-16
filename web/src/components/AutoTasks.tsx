@@ -6,8 +6,8 @@ import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "@/lib/http";
 import { Spinner } from "@/components/ui";
 
-type SlotInfo = { status: string; at: string | null; sentAt: string | null; ticked: boolean; done: number[]; message: string };
-type TasksData = { on: boolean; midAt: string; endAt: string; today: { tasks: { label: string; extra: boolean }[]; mid: SlotInfo; end: SlotInfo } | null };
+type SlotInfo = { id: string; status: string; at: string | null; sentAt: string | null; ticked: boolean; done: number[]; message: string };
+type TasksData = { allowed: boolean; on: boolean; midAt: string; endAt: string; today: { tasks: { label: string; extra: boolean }[]; mid: SlotInfo; end: SlotInfo } | null };
 
 const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
@@ -39,7 +39,7 @@ export function AutoTasksSwitch({ data, reload, onChanged }: { data: TasksData |
     setBusy(false);
   }
 
-  if (!data) return null;
+  if (!data || !data.allowed) return null; // the admin gives auto reports to chosen employees only
   return (
     <div className="card animate-fade-up p-5 [animation-delay:400ms]">
       <div className="mb-2 flex items-center justify-between gap-3">
@@ -76,8 +76,9 @@ export function AutoTasksSwitch({ data, reload, onChanged }: { data: TasksData |
             </label>
           </div>
           <ul className="mt-3 space-y-1 text-xs text-slate-500">
-            <li>• Before each one goes out you get a list to tick what&apos;s done (and a reminder 15 min before).</li>
-            <li>• Not ticked in time? Mid-day: the first 2 tasks go as done, the rest as in progress. End of day: all tasks as done.</li>
+            <li>• Mid-day: tick what&apos;s done and send (you get a reminder 15 min before). Not ticked in time? All tasks go as in progress.</li>
+            <li>• End of day: all of today&apos;s tasks go as done.</li>
+            <li>• Extra work from your boss? Add it to the list any time.</li>
             <li>• It&apos;s sent by the WorkPing Chrome extension: keep Chrome open on your work computer with WhatsApp Web logged in.</li>
           </ul>
         </>
@@ -87,7 +88,7 @@ export function AutoTasksSwitch({ data, reload, onChanged }: { data: TasksData |
   );
 }
 
-export function TaskCheck({ data, reload }: { data: TasksData | null; reload: () => Promise<void> }) {
+export function TaskCheck({ data, reload, canSendNow, onSendNow }: { data: TasksData | null; reload: () => Promise<void>; canSendNow: boolean; onSendNow: (reportId: string) => void }) {
   const today = data?.today;
   const slot: "MID" | "END" | null = !today ? null : today.mid.status === "SCHEDULED" ? "MID" : today.end.status === "SCHEDULED" ? "END" : null;
   const info = slot && today ? (slot === "MID" ? today.mid : today.end) : null;
@@ -101,16 +102,17 @@ export function TaskCheck({ data, reload }: { data: TasksData | null; reload: ()
   useEffect(() => { if (info) setTicked(info.done); }, [infoKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!today || !slot || !info) return null;
-  const label = slot === "MID" ? "mid-day" : "end-of-day";
 
-  async function save() {
+  // Mid-day: save the ticks (done ones go up as Completed, the rest down as In progress). With sendNow it opens ready to send.
+  async function save(sendNow: boolean) {
     setSaving(true);
     setMsg(null);
     const r = await apiFetch("/api/tasks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slot, done: ticked }) }).catch(() => null);
     setSaving(false);
     if (!r || !r.ok) return setMsg({ text: (await r?.json().catch(() => ({})))?.error || "Could not save.", ok: false });
-    setMsg({ text: `Saved. Your ${label} report is updated.`, ok: true });
-    reload();
+    await reload();
+    if (sendNow && info?.id) return onSendNow(info.id);
+    setMsg({ text: `Saved. It goes out by itself${info?.at ? ` at ${clock(info.at)}` : ""}.`, ok: true });
   }
 
   // A task given during the day (by the boss / a head). The AI makes it clear; at the end of the day it goes as done.
@@ -129,21 +131,28 @@ export function TaskCheck({ data, reload }: { data: TasksData | null; reload: ()
     <section id="tasks" className="card mb-5 animate-fade-up scroll-mt-24 p-5">
       <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h2 className="text-lg font-bold">📝 Today&apos;s tasks – what&apos;s done?</h2>
+          <h2 className="text-lg font-bold">{slot === "MID" ? "📝 Mid-day – which tasks are done?" : "🌙 End of day – all tasks done"}</h2>
           <p className="text-sm text-slate-500">
-            Your {label} report goes out by itself{info.at ? <> at <b>{clock(info.at)}</b></> : null}. Tick what&apos;s done and press Save.
-            {!info.ticked && <> Not ticked yet: {slot === "MID" ? "the first 2 will go as done, the rest as in progress." : "all will go as done."}</>}
+            {slot === "MID" ? (
+              <>Tick what&apos;s done and send. Done tasks go on top as <b>Completed</b>, the rest below as <b>In progress</b>. It goes out by itself{info.at ? <> at <b>{clock(info.at)}</b></> : null}{!info.ticked && " – not ticked by then: all as in progress"}.</>
+            ) : (
+              <>Your end-of-day report goes out by itself{info.at ? <> at <b>{clock(info.at)}</b></> : null} with all of today&apos;s tasks as done.</>
+            )}
           </p>
         </div>
-        <span className="shrink-0 rounded-full bg-indigo-100 px-3 py-1 text-sm font-semibold text-indigo-700">{ticked.length}/{today.tasks.length} done</span>
+        {slot === "MID" && <span className="shrink-0 rounded-full bg-indigo-100 px-3 py-1 text-sm font-semibold text-indigo-700">{ticked.length}/{today.tasks.length} done</span>}
       </div>
       <ul className="space-y-2">
         {today.tasks.map((t, i) => {
-          const on = ticked.includes(i);
+          const on = slot === "END" || ticked.includes(i);
           return (
             <li key={i}>
-              <label className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 transition ${on ? "border-emerald-300 bg-emerald-50" : "border-amber-200 bg-amber-50/40 hover:bg-amber-50"}`}>
-                <input type="checkbox" className="h-5 w-5 shrink-0 cursor-pointer accent-emerald-600" checked={on} onChange={(e) => setTicked((x) => (e.target.checked ? [...x, i] : x.filter((y) => y !== i)))} />
+              <label className={`flex items-center gap-3 rounded-xl border p-3 transition ${slot === "MID" ? "cursor-pointer" : ""} ${on ? "border-emerald-300 bg-emerald-50" : "border-amber-200 bg-amber-50/40 hover:bg-amber-50"}`}>
+                {slot === "MID" ? (
+                  <input type="checkbox" className="h-5 w-5 shrink-0 cursor-pointer accent-emerald-600" checked={on} onChange={(e) => setTicked((x) => (e.target.checked ? [...x, i] : x.filter((y) => y !== i)))} />
+                ) : (
+                  <span className="grid h-5 w-5 shrink-0 place-items-center rounded bg-emerald-600 text-xs text-white">✓</span>
+                )}
                 <span className="flex-1 text-sm font-medium">
                   {t.extra && <span className="mr-1.5 rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-bold text-violet-700">EXTRA</span>}
                   {t.label}
@@ -171,12 +180,17 @@ export function TaskCheck({ data, reload }: { data: TasksData | null; reload: ()
           />
           <button type="button" className="btn-secondary shrink-0" disabled={adding || !extra.trim()} onClick={() => changeExtra({ add: extra })}>{adding ? <Spinner /> : "+ Add"}</button>
         </div>
-        <p className="mt-1.5 text-xs text-slate-500">The AI writes it clearly. At mid-day it shows as in progress (tick it if it&apos;s done); at the end of the day it goes as done with the rest.</p>
+        <p className="mt-1.5 text-xs text-slate-500">The AI writes it clearly and adds it to your {slot === "MID" ? "mid-day" : "end-of-day"} report{slot === "MID" ? " (tick it if it's already done)" : ""}. At the end of the day it goes as done with the rest.</p>
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-3">
-        <button className="btn-primary" disabled={saving} onClick={save}>{saving ? <><Spinner /> Saving…</> : info.ticked ? "Save changes" : "Save"}</button>
+        {slot === "MID" && (
+          <>
+            {canSendNow && <button className="btn-primary" disabled={saving} onClick={() => save(true)}>{saving ? <><Spinner /> Saving…</> : "Send mid-day report now"}</button>}
+            <button className={canSendNow ? "btn-secondary" : "btn-primary"} disabled={saving} onClick={() => save(false)}>{info.ticked ? "Save changes" : "Save"}{info.at ? ` (sends at ${clock(info.at)})` : ""}</button>
+          </>
+        )}
         <button type="button" className="text-sm font-semibold text-slate-600 hover:underline" onClick={() => setShowText((x) => !x)}>{showText ? "Hide" : "See"} the report that will go</button>
-        {info.ticked && !msg && <span className="text-sm text-emerald-700">✓ Ticked by you</span>}
+        {slot === "MID" && info.ticked && !msg && <span className="text-sm text-emerald-700">✓ Ticked by you</span>}
         {msg && <span className={`text-sm ${msg.ok ? "text-emerald-700" : "text-red-700"}`}>{msg.text}</span>}
       </div>
       {showText && <pre className="mt-3 whitespace-pre-wrap rounded-xl bg-slate-50 p-3 font-sans text-sm text-slate-700">{info.message}</pre>}

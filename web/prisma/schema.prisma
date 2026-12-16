@@ -20,7 +20,8 @@ model User {
   groupName    String   @default("")         // old per-person group, no longer used (see Settings.groupName)
   active       Boolean  @default(true)
   remindersOn  Boolean  @default(true)            // the employee's own switch on My Report: false = no report alarms at all
-  autoTasks    Boolean  @default(false)           // auto mid-day / end-of-day reports made from the morning tasks
+  autoTasksAllowed Boolean @default(false)        // the admin gave this person auto reports (Admin → Employees)
+  autoTasks    Boolean  @default(false)           // the employee's own switch for auto mid-day / end-of-day reports
   autoMidAt    String   @default("")              // HH:MM for the auto mid-day report ("" = the company mid-day time)
   autoEndAt    String   @default("")              // HH:MM for the auto end-of-day report ("" = the company end-of-day time)
   createdAt    DateTime @default(now())

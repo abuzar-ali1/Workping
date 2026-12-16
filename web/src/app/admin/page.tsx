@@ -8,7 +8,7 @@ import { AppNotices } from "@/components/AppExtras";
 import { AddChecklistItem, ChecklistHistory, type ChecklistDay } from "@/components/Checklist";
 import { AnimatedNumber, HeroBg, PageSkeleton, Skeleton, Spinner } from "@/components/ui";
 
-type User = { id: string; name: string; email: string; role: string; groupName: string; active: boolean; checklist?: boolean };
+type User = { id: string; name: string; email: string; role: string; groupName: string; active: boolean; checklist?: boolean; autoReports?: boolean };
 type R = { status: string; finalMessage: string; sentAt: string | null; error: string; scheduledFor?: string | null } | null;
 type Row = { id: string; name: string; START: R; MID: R; END: R };
 type Settings = {
@@ -260,7 +260,7 @@ function Board() {
 
 function People({ meId }: { meId: string }) {
   const [users, setUsers] = useState<User[] | null>(null);
-  const [form, setForm] = useState({ name: "", email: "", password: "", role: "EMPLOYEE", checklist: false });
+  const [form, setForm] = useState({ name: "", email: "", password: "", role: "EMPLOYEE", checklist: false, autoReports: false });
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [invite, setInvite] = useState("");
   const [inviteCopied, setInviteCopied] = useState(false);
@@ -297,7 +297,7 @@ function People({ meId }: { meId: string }) {
       ].join("\n")
     );
     setInviteCopied(false);
-    setForm({ name: "", email: "", password: "", role: "EMPLOYEE", checklist: false });
+    setForm({ name: "", email: "", password: "", role: "EMPLOYEE", checklist: false, autoReports: false });
     setMsg({ text: `Added ${data.user.name}. Send them the invite message.`, ok: true });
     load();
   }
@@ -366,6 +366,7 @@ function People({ meId }: { meId: string }) {
                     <p className="mt-1 text-xs font-medium text-slate-500">
                       {u.role === "ADMIN" ? "Can see and manage everything" : "Sees only their own reports"}
                       {u.role !== "ADMIN" && u.checklist && <span className="ml-1.5 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">📋 CHECKLIST</span>}
+                      {u.role !== "ADMIN" && u.autoReports && <span className="ml-1.5 rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-800">🤖 AUTO REPORTS</span>}
                     </p>
                   </div>
                 </div>
@@ -378,6 +379,16 @@ function People({ meId }: { meId: string }) {
                       title={u.checklist ? "Take away checklist access" : "Give checklist access"}
                     >
                       📋 Checklist: {u.checklist ? "On" : "Off"}
+                    </button>
+                  )}
+                  {u.role !== "ADMIN" && (
+                    <button
+                      className={`px-3 py-1.5 text-xs ${u.autoReports ? "btn-primary" : "btn-secondary"}`}
+                      disabled={busyId === u.id}
+                      onClick={() => patch(u.id, { autoReports: !u.autoReports })}
+                      title={u.autoReports ? "Take away auto reports" : "Give auto reports"}
+                    >
+                      🤖 Auto reports: {u.autoReports ? "On" : "Off"}
                     </button>
                   )}
                   <button className="btn-secondary px-3 py-1.5 text-xs" disabled={busyId === u.id} onClick={() => resetPassword(u)}>Reset password</button>
@@ -413,6 +424,12 @@ function People({ meId }: { meId: string }) {
             <label className={`mb-4 flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-sm ${form.checklist ? "border-emerald-400 bg-emerald-50" : "border-slate-200"}`}>
               <input type="checkbox" className="mt-0.5 h-5 w-5 accent-emerald-600" checked={form.checklist} onChange={(e) => setForm({ ...form, checklist: e.target.checked })} />
               <span><b>📋 Office checklist</b><br /><span className="text-xs text-slate-500">This person can fill in the daily office checklist, add things to it and see its history.</span></span>
+            </label>
+          )}
+          {form.role === "EMPLOYEE" && (
+            <label className={`-mt-2 mb-4 flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-sm ${form.autoReports ? "border-indigo-400 bg-indigo-50" : "border-slate-200"}`}>
+              <input type="checkbox" className="mt-0.5 h-5 w-5 accent-indigo-600" checked={form.autoReports} onChange={(e) => setForm({ ...form, autoReports: e.target.checked })} />
+              <span><b>🤖 Auto reports</b><br /><span className="text-xs text-slate-500">Mid-day and end-of-day reports go out by themselves from the morning tasks. They can still turn it off on My Report.</span></span>
             </label>
           )}
           <button className="btn-primary w-full">{adding ? <><Spinner /> Adding…</> : "Add employee"}</button>

@@ -642,7 +642,19 @@ function ReportPage() {
           })}
         </section>
 
-        <TaskCheck data={tasks.data} reload={tasks.load} />
+        <TaskCheck
+          data={tasks.data}
+          reload={tasks.load}
+          canSendNow={activeSlot === "MID" && !sentToday("MID")}
+          onSendNow={async (id) => {
+            // Open the auto mid-day report in the send box, ready to send now (same as sending any report).
+            const r = await apiFetch("/api/reports").then((x) => x.json()).catch(() => null);
+            const rep = (r?.reports as Report[] | undefined)?.find((x) => x.id === id);
+            if (!rep) return setError("Could not open the report. Reload the page and try again.");
+            retryScheduled(rep);
+            setTimeout(() => document.getElementById("composer")?.scrollIntoView({ behavior: "smooth" }), 100);
+          }}
+        />
 
         <div className="grid gap-5 lg:grid-cols-[1fr_300px]">
           {/* Composer */}
@@ -659,7 +671,7 @@ function ReportPage() {
               {error && <p className="mt-4 animate-shake rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
             </section>
           ) : (
-          <section className="card animate-fade-up overflow-hidden [animation-delay:200ms]">
+          <section id="composer" className="card animate-fade-up scroll-mt-24 overflow-hidden [animation-delay:200ms]">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-gradient-to-r from-emerald-50/70 to-transparent px-5 py-4">
               <div>
                 <h2 className="flex items-center gap-2 text-lg font-bold">
