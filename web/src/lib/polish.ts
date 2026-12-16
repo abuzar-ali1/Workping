@@ -28,15 +28,19 @@ function provider(): "gemini" | "claude" {
 
 export async function polishReport(text: string, slot: Slot): Promise<string> {
   const userText = `Report type: ${SLOT_LABEL[slot]}\n\nOriginal report:\n<report>\n${text}\n</report>`;
-  const out = provider() === "gemini" ? await polishWithGemini(userText) : await polishWithClaude(userText);
-  const clean = out.trim();
+  const clean = (await askAI(SYSTEM, userText)).trim();
   if (!clean) throw new PolishError("The AI returned an empty result. Please try again.");
   return clean;
 }
 
+/** One question to whichever AI is set up (Gemini or Claude). */
+export function askAI(system: string, userText: string): Promise<string> {
+  return provider() === "gemini" ? polishWithGemini(userText, system) : polishWithClaude(userText, system);
+}
+
 /* ---------------- Google Gemini (free tier) ---------------- */
 
-async function polishWithGemini(userText: string): Promise<string> {
+async function polishWithGemini(userText: string, system = SYSTEM): Promise<string> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new PolishError("The free AI key is not set yet. Add GEMINI_API_KEY to the .env file and restart the app.");
   const model = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
@@ -48,7 +52,7 @@ async function polishWithGemini(userText: string): Promise<string> {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        system_instruction: { parts: [{ text: SYSTEM }] },
+        system_instruction: { parts: [{ text: system }] },
         contents: [{ role: "user", parts: [{ text: userText }] }],
         generationConfig: { temperature: 0.3, maxOutputTokens: 2048 },
       }),
@@ -79,7 +83,7 @@ async function polishWithGemini(userText: string): Promise<string> {
 
 let claude: Anthropic | null = null;
 
-async function polishWithClaude(userText: string): Promise<string> {
+async function polishWithClaude(userText: string, system = SYSTEM): Promise<string> {
   if (!process.env.ANTHROPIC_API_KEY) {
     throw new PolishError("No AI key is set yet. Add GEMINI_API_KEY (free) or ANTHROPIC_API_KEY to the .env file and restart the app.");
   }
@@ -92,7 +96,7 @@ async function polishWithClaude(userText: string): Promise<string> {
       output_config: { effort: "low" },
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",
-      system: SYSTEM,
+      system,
       messages: [{ role: "user", content: userText }],
     });
   } catch (err) {

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { db, getSettings } from "@/lib/db";
 import { closedMessage, nowInZone, openSlot, type Slot } from "@/lib/time";
 import { fail, json, requireUser } from "@/lib/api";
+import { planFromMorning } from "@/lib/tasks";
 
 const Body = z.object({
   status: z.enum(["SENT", "FAILED"]),
@@ -45,6 +46,12 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       sentAt: parsed.data.status === "SENT" ? sentAt : null,
     },
   });
+  if (updated.status === "SENT") {
+    // Sent: any other report waiting for this slot today (e.g. an auto report) is no longer needed.
+    await db.report.deleteMany({ where: { userId: user.id, day: updated.day, slot: updated.slot, status: "SCHEDULED", id: { not: id } } });
+    // Morning report sent with auto reports on: make today's task list and schedule mid-day / end of day.
+    if (updated.slot === "START" && user.autoTasks) await planFromMorning(user, updated.polishedText, updated.day).catch((e) => console.error("auto tasks", e));
+  }
   return json({ report: updated });
 }
 

@@ -14,6 +14,7 @@ import { APP_REMINDER_EVENT, isMobile, usePushStatus } from "@/lib/push";
 const isAndroid = () => typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
 import { autoSend, autoSendProblem, useAutoSend } from "@/lib/autosend";
 import { AutoSendCard, AutoSendStatus, UpdateBanner } from "@/components/AppExtras";
+import { AutoTasksSwitch, TaskCheck, useTasks } from "@/components/AutoTasks";
 
 type Slot = "START" | "MID" | "END";
 type User = { id: string; name: string; email: string; role: string; groupName: string; remindersOn?: boolean; checklist?: boolean };
@@ -101,6 +102,8 @@ function ReportPage() {
   const [pendingMessage, setPendingMessage] = useState("");
   const [pendingAuto, setPendingAuto] = useState(true);
   const [reports, setReports] = useState<Report[]>([]);
+  // Auto mid-day / end-of-day reports from the morning tasks (reloads whenever a report changes).
+  const tasks = useTasks(reports.map((r) => r.id + r.status).join());
   const [reportsLoaded, setReportsLoaded] = useState(false);
   const [wa, setWa] = useState<WaState>("CHECKING");
   const [loadError, setLoadError] = useState("");
@@ -639,6 +642,8 @@ function ReportPage() {
           })}
         </section>
 
+        <TaskCheck data={tasks.data} reload={tasks.load} />
+
         <div className="grid gap-5 lg:grid-cols-[1fr_300px]">
           {/* Composer */}
           {!current ? (
@@ -917,6 +922,7 @@ function ReportPage() {
                 </button>
               )}
             </div>
+            <AutoTasksSwitch data={tasks.data} reload={tasks.load} onChanged={() => { syncScheduled().catch(() => {}); loadReports(); }} />
           </aside>
         </div>
       </main>

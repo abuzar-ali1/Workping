@@ -85,6 +85,40 @@ export async function GET(req: Request) {
     }
   }
 
+  // Auto reports from the morning tasks: 15 minutes before one goes out, ask the employee to tick what's done.
+  const plans = await db.taskPlan.findMany({ where: { day } });
+  for (const p of plans) {
+    for (const slot of ["MID", "END"] as const) {
+      const id = slot === "MID" ? p.midReportId : p.endReportId;
+      if (!id || (slot === "MID" ? p.midDone : p.endDone)) continue; // nothing waiting, or already ticked
+      const r = await db.report.findUnique({ where: { id } });
+      if (!r || r.status !== "SCHEDULED" || !r.scheduledFor) continue;
+      const left = (r.scheduledFor.getTime() - Date.now()) / 60000;
+      if (left < 0 || left > 15) continue;
+      const u = await db.user.findUnique({ where: { id: p.userId }, select: { id: true, name: true, active: true } });
+      if (!u?.active) continue;
+      const key = `TASKS-${slot}`;
+      if (await db.pushLog.findFirst({ where: { userId: u.id, day, slot: key } })) continue;
+      if (dry) {
+        result.push({ user: u.name, slot, warning: 0, devices: -1 });
+        continue;
+      }
+      try {
+        await db.pushLog.create({ data: { userId: u.id, day, slot: key, n: 1 } });
+      } catch {
+        continue;
+      }
+      const label = slot === "MID" ? "mid-day" : "end-of-day";
+      const devices = await sendToUser(u.id, {
+        title: `📝 Tick your done tasks – ${label} report`,
+        body: `Your ${label} report goes out in ${Math.max(1, Math.round(left))} min. Tap to tick what's done${slot === "MID" ? " (otherwise the first 2 tasks go as done)" : " (otherwise all tasks go as done)"}.`,
+        url: "/#tasks",
+        tag: `workping-tasks-${slot}`,
+      });
+      result.push({ user: u.name, slot, warning: 0, devices });
+    }
+  }
+
   // Keep the log small: forget days older than a week.
   if (!dry) await db.pushLog.deleteMany({ where: { createdAt: { lt: new Date(Date.now() - 7 * 864e5) } } });
 

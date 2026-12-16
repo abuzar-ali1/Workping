@@ -20,6 +20,9 @@ model User {
   groupName    String   @default("")         // old per-person group, no longer used (see Settings.groupName)
   active       Boolean  @default(true)
   remindersOn  Boolean  @default(true)            // the employee's own switch on My Report: false = no report alarms at all
+  autoTasks    Boolean  @default(false)           // auto mid-day / end-of-day reports made from the morning tasks
+  autoMidAt    String   @default("")              // HH:MM for the auto mid-day report ("" = the company mid-day time)
+  autoEndAt    String   @default("")              // HH:MM for the auto end-of-day report ("" = the company end-of-day time)
   createdAt    DateTime @default(now())
   reports      Report[]
   pushSubs     PushSub[]
@@ -106,4 +109,19 @@ model ChecklistEntry {
 
   @@unique([userId, day])
   @@index([day])
+}
+
+// Today's tasks from the morning report (auto mid-day / end-of-day reports).
+model TaskPlan {
+  id          String   @id @default(cuid())
+  userId      String
+  day         String   // YYYY-MM-DD in the company time zone
+  tasks       String   // JSON: [{ "label": "...", "done": "...", "doing": "..." }, …]
+  midDone     String   @default("") // JSON list of done task numbers the employee ticked ("" = not ticked: first 2 done)
+  endDone     String   @default("") // same for the end of day ("" = all done)
+  midReportId String   @default("")
+  endReportId String   @default("")
+  createdAt   DateTime @default(now())
+
+  @@unique([userId, day])
 }

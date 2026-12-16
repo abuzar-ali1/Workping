@@ -1,0 +1,149 @@
+"use client";
+// Auto mid-day / end-of-day reports from the morning tasks (My Report page):
+//  - AutoTasksSwitch: the employee's on/off switch and send times (side column)
+//  - TaskCheck: "tick what's done" before the auto report goes out (main column)
+import { useCallback, useEffect, useState } from "react";
+import { apiFetch } from "@/lib/http";
+import { Spinner } from "@/components/ui";
+
+type SlotInfo = { status: string; at: string | null; sentAt: string | null; ticked: boolean; done: number[]; message: string };
+type TasksData = { on: boolean; midAt: string; endAt: string; today: { tasks: string[]; mid: SlotInfo; end: SlotInfo } | null };
+
+const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+/** Loads /api/tasks; reloads when `refresh` changes (e.g. after a report is sent). */
+export function useTasks(refresh: string) {
+  const [data, setData] = useState<TasksData | null>(null);
+  const load = useCallback(async () => {
+    const r = await apiFetch("/api/tasks").catch(() => null);
+    if (r?.ok) setData(await r.json());
+  }, []);
+  useEffect(() => { load(); }, [load, refresh]);
+  return { data, load };
+}
+
+export function AutoTasksSwitch({ data, reload, onChanged }: { data: TasksData | null; reload: () => Promise<void>; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [mid, setMid] = useState("");
+  const [end, setEnd] = useState("");
+  useEffect(() => { if (data) { setMid(data.midAt); setEnd(data.endAt); } }, [data]);
+
+  async function save(body: object) {
+    setBusy(true);
+    setError("");
+    const r = await apiFetch("/api/tasks", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+    if (!r || !r.ok) setError((await r?.json().catch(() => ({})))?.error || "Could not save.");
+    await reload();
+    onChanged();
+    setBusy(false);
+  }
+
+  if (!data) return null;
+  return (
+    <div className="card animate-fade-up p-5 [animation-delay:400ms]">
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">Auto reports from my tasks</h3>
+        <button
+          role="switch"
+          aria-checked={data.on}
+          aria-label="Auto mid-day and end-of-day reports on or off"
+          onClick={() => save({ on: !data.on })}
+          disabled={busy}
+          className="flex items-center gap-2 text-xs font-semibold text-slate-600 disabled:opacity-60"
+        >
+          {busy ? <Spinner className="h-3 w-3" /> : data.on ? "On" : "Off"}
+          <span className={`relative h-6 w-11 rounded-full transition-colors ${data.on ? "bg-emerald-500" : "bg-slate-300"}`}>
+            <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${data.on ? "left-[22px]" : "left-0.5"}`} />
+          </span>
+        </button>
+      </div>
+      <p className="text-sm text-slate-600">
+        {data.on
+          ? "After you send your morning report, WorkPing sends your mid-day and end-of-day reports by itself, made from your morning tasks."
+          : "Turn on to send your mid-day and end-of-day reports by themselves, made from the tasks in your morning report."}
+      </p>
+      {data.on && (
+        <>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <label className="text-xs font-semibold text-slate-600">
+              ☀️ Mid-day at
+              <input type="time" className="input mt-1 py-1.5" value={mid} disabled={busy} onChange={(e) => setMid(e.target.value)} onBlur={() => mid && mid !== data.midAt && save({ midAt: mid })} />
+            </label>
+            <label className="text-xs font-semibold text-slate-600">
+              🌙 End of day at
+              <input type="time" className="input mt-1 py-1.5" value={end} disabled={busy} onChange={(e) => setEnd(e.target.value)} onBlur={() => end && end !== data.endAt && save({ endAt: end })} />
+            </label>
+          </div>
+          <ul className="mt-3 space-y-1 text-xs text-slate-500">
+            <li>• Before each one goes out you get a list to tick what&apos;s done (and a reminder 15 min before).</li>
+            <li>• Not ticked in time? Mid-day: the first 2 tasks go as done, the rest as in progress. End of day: all tasks as done.</li>
+            <li>• It&apos;s sent by the WorkPing Chrome extension: keep Chrome open on your work computer with WhatsApp Web logged in.</li>
+          </ul>
+        </>
+      )}
+      {error && <p className="mt-2 text-sm text-red-700">{error}</p>}
+    </div>
+  );
+}
+
+export function TaskCheck({ data, reload }: { data: TasksData | null; reload: () => Promise<void> }) {
+  const today = data?.today;
+  const slot: "MID" | "END" | null = !today ? null : today.mid.status === "SCHEDULED" ? "MID" : today.end.status === "SCHEDULED" ? "END" : null;
+  const info = slot && today ? (slot === "MID" ? today.mid : today.end) : null;
+  const [ticked, setTicked] = useState<number[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  const [showText, setShowText] = useState(false);
+  const infoKey = info ? `${slot}-${info.done.join(",")}` : "";
+  useEffect(() => { if (info) setTicked(info.done); }, [infoKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!today || !slot || !info) return null;
+  const label = slot === "MID" ? "mid-day" : "end-of-day";
+
+  async function save() {
+    setSaving(true);
+    setMsg(null);
+    const r = await apiFetch("/api/tasks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slot, done: ticked }) }).catch(() => null);
+    setSaving(false);
+    if (!r || !r.ok) return setMsg({ text: (await r?.json().catch(() => ({})))?.error || "Could not save.", ok: false });
+    setMsg({ text: `Saved. Your ${label} report is updated.`, ok: true });
+    reload();
+  }
+
+  return (
+    <section id="tasks" className="card mb-5 animate-fade-up scroll-mt-24 p-5">
+      <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 className="text-lg font-bold">📝 Today&apos;s tasks – what&apos;s done?</h2>
+          <p className="text-sm text-slate-500">
+            Your {label} report goes out by itself{info.at ? <> at <b>{clock(info.at)}</b></> : null}. Tick what&apos;s done and press Save.
+            {!info.ticked && <> Not ticked yet: {slot === "MID" ? "the first 2 will go as done, the rest as in progress." : "all will go as done."}</>}
+          </p>
+        </div>
+        <span className="shrink-0 rounded-full bg-indigo-100 px-3 py-1 text-sm font-semibold text-indigo-700">{ticked.length}/{today.tasks.length} done</span>
+      </div>
+      <ul className="space-y-2">
+        {today.tasks.map((t, i) => {
+          const on = ticked.includes(i);
+          return (
+            <li key={i}>
+              <label className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 transition ${on ? "border-emerald-300 bg-emerald-50" : "border-amber-200 bg-amber-50/40 hover:bg-amber-50"}`}>
+                <input type="checkbox" className="h-5 w-5 shrink-0 cursor-pointer accent-emerald-600" checked={on} onChange={(e) => setTicked((x) => (e.target.checked ? [...x, i] : x.filter((y) => y !== i)))} />
+                <span className="flex-1 text-sm font-medium">{t}</span>
+                <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-bold ${on ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}`}>{on ? "✓ Done" : "⏳ In progress"}</span>
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <button className="btn-primary" disabled={saving} onClick={save}>{saving ? <><Spinner /> Saving…</> : info.ticked ? "Save changes" : "Save"}</button>
+        <button type="button" className="text-sm font-semibold text-slate-600 hover:underline" onClick={() => setShowText((x) => !x)}>{showText ? "Hide" : "See"} the report that will go</button>
+        {info.ticked && !msg && <span className="text-sm text-emerald-700">✓ Ticked by you</span>}
+        {msg && <span className={`text-sm ${msg.ok ? "text-emerald-700" : "text-red-700"}`}>{msg.text}</span>}
+      </div>
+      {showText && <pre className="mt-3 whitespace-pre-wrap rounded-xl bg-slate-50 p-3 font-sans text-sm text-slate-700">{info.message}</pre>}
+    </section>
+  );
+}
