@@ -15,8 +15,12 @@ const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "num
 export function useTasks(refresh: string) {
   const [data, setData] = useState<TasksData | null>(null);
   const load = useCallback(async () => {
-    const r = await apiFetch("/api/tasks").catch(() => null);
-    if (r?.ok) setData(await r.json());
+    // One retry: a refresh that fails (e.g. a network blip) would otherwise leave the list out of date.
+    for (let i = 0; i < 2; i++) {
+      const r = await apiFetch("/api/tasks").catch(() => null);
+      if (r?.ok) return setData(await r.json());
+      await new Promise((ok) => setTimeout(ok, 1500));
+    }
   }, []);
   useEffect(() => { load(); }, [load, refresh]);
   return { data, load };

@@ -472,6 +472,20 @@ function ReportPage() {
   }
 
   // A scheduled report that couldn't be sent: load it so the employee can send it now with one click.
+  // The auto mid-day report, opened as a new report ready to send now: it goes the normal way on any device
+  // (Chrome extension, phone app or WhatsApp link). Once it's sent, the waiting auto report is removed.
+  function openAutoReport(r: Report) {
+    setComposeFor(r.slot);
+    setWorkingSlot(r.slot);
+    setRaw(r.rawText);
+    setPolished(r.polishedText);
+    setPendingId(null);
+    setSchedMode(false);
+    setError("");
+    setNotice("");
+    setStep("preview");
+  }
+
   function retryScheduled(r: Report) {
     setComposeFor(r.slot);
     setWorkingSlot(r.slot);
@@ -651,7 +665,7 @@ function ReportPage() {
             const r = await apiFetch("/api/reports").then((x) => x.json()).catch(() => null);
             const rep = (r?.reports as Report[] | undefined)?.find((x) => x.id === id);
             if (!rep) return setError("Could not open the report. Reload the page and try again.");
-            retryScheduled(rep);
+            openAutoReport(rep);
             setTimeout(() => document.getElementById("composer")?.scrollIntoView({ behavior: "smooth" }), 100);
           }}
         />
