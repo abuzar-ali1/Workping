@@ -20,11 +20,11 @@ Return ONLY a JSON array, no other text. One object per task, in the same order 
 [{"label": "...", "done": "...", "doing": "..."}]
 
 - "label": the task as a short clear title (3–10 words), e.g. "Homepage banner design for ABC Traders".
-- "done": one clear sentence in the past tense saying the task was completed, e.g. "Designed the homepage banner for ABC Traders."
-- "doing": one clear sentence saying the task is in progress, e.g. "Working on the homepage banner design for ABC Traders."
+- "done": a detailed sentence (about 15–30 words) in the past tense saying the task was completed and what the work involved, e.g. "Designed the homepage banner for ABC Traders, working on the layout, colours and text so it matches their brand and is ready for the website."
+- "doing": a detailed sentence (about 15–30 words) saying the task is in progress and what is being worked on, e.g. "Working on the homepage banner for ABC Traders, preparing the layout, colours and text so it matches their brand."
 
-Clarify each task a little so it doesn't read like a bare one-word task: say what it is and who or what it is for, using only what the employee wrote.
-Never invent clients, numbers, names, results or extra steps (do not add things like "and shared it for review" or "and sent it over" unless the employee wrote them). If the plan is in Roman Urdu or Urdu, write in clear English.
+Add a little detail to every task so it shows the real effort behind it and doesn't look like a quick, easy job: explain what the work normally involves (the usual steps or parts of that kind of work, e.g. for an invoice: preparing the amounts and details and checking them; for social media posts: designing the creatives and writing the captions; for SEO: checking and fixing the page issues). Write it professionally, like a good employee reporting to a manager.
+Never invent client names, people, numbers, amounts, dates or results that the employee did not write (do not say something was "approved", "shared for review" or "sent to the client" unless they wrote it). If the plan is in Roman Urdu or Urdu, write in clear English.
 Keep every task, however many there are (it can be 1 or 20); do not merge different tasks and do not drop any. No emojis.`;
 
 /** The tasks in the morning report. Uses the AI; if that fails, each bullet/line becomes a task as written. */
