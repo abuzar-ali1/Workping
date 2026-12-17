@@ -20,10 +20,11 @@ Return ONLY a JSON array, no other text. One object per task, in the same order 
 [{"label": "...", "done": "...", "doing": "..."}]
 
 - "label": the task as a short clear title (3–10 words), e.g. "Homepage banner design for ABC Traders".
-- "done": a detailed sentence (about 15–30 words) in the past tense saying the task was completed and what the work involved, e.g. "Designed the homepage banner for ABC Traders, working on the layout, colours and text so it matches their brand and is ready for the website."
-- "doing": a detailed sentence (about 15–30 words) saying the task is in progress and what is being worked on, e.g. "Working on the homepage banner for ABC Traders, preparing the layout, colours and text so it matches their brand."
+- "done": ONE short line (about 8–15 words) that starts with a past-tense action verb, e.g. "Designed the homepage banner for ABC Traders with layout, colours and text." or "Prepared the invoice for Ali Traders and checked the amounts."
+- "doing": ONE short line (about 8–15 words) that starts with an -ing action verb, e.g. "Designing the homepage banner for ABC Traders, working on layout and colours." or "Developing the login page for the client website."
 
-Add a little detail to every task so it shows the real effort behind it and doesn't look like a quick, easy job: explain what the work normally involves (the usual steps or parts of that kind of work, e.g. for an invoice: preparing the amounts and details and checking them; for social media posts: designing the creatives and writing the captions; for SEO: checking and fixing the page issues). Write it professionally, like a good employee reporting to a manager.
+Add just a small touch of detail (a few words on what the work involves, e.g. for an invoice: amounts and details; for social media posts: creatives and captions; for SEO: page issues) so the task doesn't look like a quick, easy job. Keep it short: one line, never a long sentence or a paragraph. Write it professionally, like a good employee reporting to a manager.
+Do not use the words "completed", "complete", "in progress" or "in process"; the verb itself shows whether it is done (e.g. Designed, Prepared, Fixed, Sent) or still going on (e.g. Working on, Designing, Developing, Preparing).
 Never invent client names, people, numbers, amounts, dates or results that the employee did not write (do not say something was "approved", "shared for review" or "sent to the client" unless they wrote it). If the plan is in Roman Urdu or Urdu, write in clear English.
 Keep every task, however many there are (it can be 1 or 20); do not merge different tasks and do not drop any. No emojis.`;
 
@@ -64,14 +65,12 @@ export function defaultDone(slot: AutoSlot, n: number): number[] {
 /** Auto reports are on only if the admin allowed them AND the employee's own switch is on. */
 export const autoOn = (u: Pick<User, "autoTasks" | "autoTasksAllowed">) => u.autoTasks && u.autoTasksAllowed;
 
-/** The report text for this slot: what's done and what's still in progress. */
-export function reportBody(tasks: Task[], done: number[], slot: AutoSlot) {
-  const yes = tasks.filter((_, i) => done.includes(i));
-  const no = tasks.filter((_, i) => !done.includes(i));
-  const parts: string[] = [];
-  if (yes.length) parts.push(["Completed:", ...yes.map((t) => `• ${t.done}`)].join("\n"));
-  if (no.length) parts.push([slot === "END" ? "Still in progress (continuing tomorrow):" : "In progress:", ...no.map((t) => `• ${t.doing}`)].join("\n"));
-  return parts.join("\n\n");
+/** The report text: done tasks on top (past tense), the ones still going on below (-ing). No headings —
+ *  the wording itself shows which is which. */
+export function reportBody(tasks: Task[], done: number[]) {
+  const yes = tasks.filter((_, i) => done.includes(i)).map((t) => `• ${t.done}`);
+  const no = tasks.filter((_, i) => !done.includes(i)).map((t) => `• ${t.doing}`);
+  return [yes.join("\n"), no.join("\n")].filter(Boolean).join("\n\n");
 }
 
 export function parseTasks(json: string): Task[] {
@@ -122,7 +121,7 @@ function sendMoment(s: ScheduleTimes, day: string, hhmm: string, slot: AutoSlot)
 async function writeReport(user: User, plan: { tasks: Task[]; done: number[] | null; reportId: string }, slot: AutoSlot, day: string) {
   const s = await getSettings();
   const done = plan.done ?? defaultDone(slot, plan.tasks.length);
-  const body = reportBody(plan.tasks, done, slot);
+  const body = reportBody(plan.tasks, done);
   const data = {
     rawText: `(Made from this morning's tasks${plan.done ? ", ticked by the employee" : ", not ticked: default"})`,
     polishedText: body,
