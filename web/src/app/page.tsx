@@ -883,6 +883,7 @@ function ReportPage() {
 
           {/* Side panel */}
           <aside className="space-y-5">
+            <AutoTasksSwitch data={tasks.data} reload={tasks.load} onChanged={() => { syncScheduled().catch(() => {}); loadReports(); }} />
             <div className="card animate-fade-up p-5 [animation-delay:280ms]">
               <h3 className="mb-4 text-xs font-bold uppercase tracking-wider text-slate-500">Today&apos;s progress</h3>
               <div className="mb-4 flex items-center gap-4">
@@ -948,7 +949,6 @@ function ReportPage() {
                 </button>
               )}
             </div>
-            <AutoTasksSwitch data={tasks.data} reload={tasks.load} onChanged={() => { syncScheduled().catch(() => {}); loadReports(); }} />
           </aside>
         </div>
       </main>

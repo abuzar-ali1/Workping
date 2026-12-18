@@ -23,6 +23,14 @@ export function useTasks(refresh: string) {
     }
   }, []);
   useEffect(() => { load(); }, [load, refresh]);
+  // Keep it current while the page stays open (auto reports switched on by the admin, a report sent by itself…).
+  useEffect(() => {
+    const onFocus = () => { if (document.visibilityState === "visible") load(); };
+    const timer = setInterval(onFocus, 60_000);
+    document.addEventListener("visibilitychange", onFocus);
+    window.addEventListener("focus", onFocus);
+    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", onFocus); window.removeEventListener("focus", onFocus); };
+  }, [load]);
   return { data, load };
 }
 
