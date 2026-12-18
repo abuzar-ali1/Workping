@@ -3,7 +3,7 @@ import { z } from "zod";
 import { db, getSettings, tidyReports } from "@/lib/db";
 import { fail, json, requireUser } from "@/lib/api";
 import { nowInZone } from "@/lib/time";
-import { addExtraTask, autoTime, defaultDone, parseDone, parseTasks, removeExtraTask, rescheduleToday, saveTicks, timeProblem } from "@/lib/tasks";
+import { addExtraTask, autoTime, defaultDone, parseDone, parseTasks, removeTask, rescheduleToday, saveTicks, timeProblem } from "@/lib/tasks";
 
 export async function GET() {
   const { user, res } = await requireUser();
@@ -85,7 +85,7 @@ const Extra = z.union([
   z.object({ remove: z.number().int().min(0) }),
 ]);
 
-// Add a task given during the day (the AI clarifies it), or remove one of those extra tasks.
+// Add a task given during the day (the AI clarifies it), or remove a task that won't be done today.
 export async function PUT(req: Request) {
   const { user, res } = await requireUser();
   if (res) return res;
@@ -93,7 +93,7 @@ export async function PUT(req: Request) {
   if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "Invalid request.");
   const s = await getSettings();
   const { day } = nowInZone(s.timezone);
-  const problem = "add" in parsed.data ? await addExtraTask(user, day, parsed.data.add) : await removeExtraTask(user, day, parsed.data.remove);
+  const problem = "add" in parsed.data ? await addExtraTask(user, day, parsed.data.add) : await removeTask(user, day, parsed.data.remove);
   if (problem) return fail(problem);
   return json({ ok: true });
 }

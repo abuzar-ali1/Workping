@@ -233,12 +233,14 @@ export async function addExtraTask(user: User, day: string, text: string) {
   return null;
 }
 
-/** Remove an extra task (only ones added during the day; the morning tasks stay). */
-export async function removeExtraTask(user: User, day: string, index: number) {
+/** Remove a task from today's list (a morning task the employee won't do today, or an extra one).
+ *  It leaves both reports; at least one task has to stay. */
+export async function removeTask(user: User, day: string, index: number) {
   const plan = await db.taskPlan.findUnique({ where: { userId_day: { userId: user.id, day } } });
   if (!plan) return "There are no tasks for today.";
   const tasks = parseTasks(plan.tasks);
-  if (!tasks[index]?.extra) return "Only extra tasks can be removed.";
+  if (!tasks[index]) return "That task is not in today's list any more.";
+  if (tasks.length === 1) return "Keep at least one task. To stop the auto reports today, switch Auto reports off.";
   const shift = (json: string) => {
     const d = parseDone(json);
     return d ? JSON.stringify(d.filter((i) => i !== index).map((i) => (i > index ? i - 1 : i))) : "";

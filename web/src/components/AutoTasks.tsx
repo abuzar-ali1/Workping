@@ -135,6 +135,7 @@ export function TaskCheck({ data, reload, canSendNow, onSendNow }: { data: Tasks
     setAdding(false);
     if (!r || !r.ok) return setMsg({ text: (await r?.json().catch(() => ({})))?.error || "Could not save.", ok: false });
     if ("add" in body) setExtra("");
+    else setTicked((x) => x.filter((y) => y !== body.remove).map((y) => (y > body.remove ? y - 1 : y))); // keep unsaved ticks on the right tasks
     setMsg({ text: "add" in body ? "Added. It's in your reports now." : "Removed.", ok: true });
     await reload();
   }
@@ -169,8 +170,17 @@ export function TaskCheck({ data, reload, canSendNow, onSendNow }: { data: Tasks
                   {t.extra && <span className="mr-1.5 rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-bold text-violet-700">EXTRA</span>}
                   {t.label}
                 </span>
-                {t.extra && (
-                  <button type="button" className="shrink-0 text-xs font-semibold text-slate-400 hover:text-red-600" disabled={adding} onClick={(e) => { e.preventDefault(); if (confirm(`Remove "${t.label}"?`)) changeExtra({ remove: i }); }}>✕</button>
+                {today.tasks.length > 1 && (
+                  <button
+                    type="button"
+                    title="Not doing this today? Remove it from the reports"
+                    aria-label={`Remove "${t.label}" from today's reports`}
+                    className="shrink-0 rounded px-1 text-xs font-semibold text-slate-400 hover:bg-red-50 hover:text-red-600"
+                    disabled={adding}
+                    onClick={(e) => { e.preventDefault(); if (confirm(`Remove "${t.label}" from today's reports?\n\nUse this for a task you won't do today. It won't be in your mid-day or end-of-day report.`)) changeExtra({ remove: i }); }}
+                  >
+                    ✕
+                  </button>
                 )}
                 <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-bold ${on ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}`}>{on ? "✓ Done" : "⏳ In progress"}</span>
               </label>
@@ -178,6 +188,7 @@ export function TaskCheck({ data, reload, canSendNow, onSendNow }: { data: Tasks
           );
         })}
       </ul>
+      {today.tasks.length > 1 && <p className="mt-2 text-xs text-slate-500">Not doing a task today? Press ✕ next to it and it&apos;s taken out of your reports.</p>}
       <div className="mt-3 rounded-xl border border-dashed border-violet-300 bg-violet-50/40 p-3">
         <label className="text-sm font-semibold text-violet-900" htmlFor="extra-task">➕ Extra work given today (by your boss or a head)</label>
         <div className="mt-2 flex gap-2">
