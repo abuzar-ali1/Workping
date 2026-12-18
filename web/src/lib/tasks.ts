@@ -177,7 +177,13 @@ export async function rescheduleToday(user: User) {
   const s = await getSettings();
   const { day } = nowInZone(s.timezone);
   const plan = await db.taskPlan.findUnique({ where: { userId_day: { userId: user.id, day } } });
-  if (!plan) return;
+  if (!plan) {
+    // Switched on after today's morning report went out: make today's task list from that report now.
+    if (!autoOn(user)) return;
+    const morning = await db.report.findFirst({ where: { userId: user.id, day, slot: "START", status: "SENT" }, orderBy: { sentAt: "desc" } });
+    if (morning) await planFromMorning(user, morning.polishedText || morning.finalMessage, day);
+    return;
+  }
   for (const slot of ["MID", "END"] as const) {
     const key = slot === "MID" ? "midReportId" : "endReportId";
     const id = plan[key];
